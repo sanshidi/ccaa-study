@@ -293,7 +293,60 @@ async function main() {
         headerBg: getComputedStyle(document.getElementById('site-header')).backgroundColor,
         headerBorder: getComputedStyle(document.getElementById('site-header')).borderBottomWidth,
         tools: Array.from(document.querySelectorAll('.header-tools a.header-tool')).map(a => a.getAttribute('href')).join(','),
-        hero: !!document.querySelector('.hero')
+        hero: !!document.querySelector('.hero'),
+        ringText: (() => {
+          const r = document.querySelector('.wp-ring'), i = document.querySelector('.wp-ring-inner');
+          if (!r || !i || !i.children.length) return null;
+          const rr = r.getBoundingClientRect();
+          const kids = Array.from(i.children).map(c => c.getBoundingClientRect());
+          const left = Math.min(...kids.map(k => k.left)), right = Math.max(...kids.map(k => k.right));
+          const top = Math.min(...kids.map(k => k.top)), bottom = Math.max(...kids.map(k => k.bottom));
+          return { dx: Math.round(((left + right) / 2) - ((rr.left + rr.right) / 2)), dy: Math.round(((top + bottom) / 2) - ((rr.top + rr.bottom) / 2)) };
+        })(),
+        rightCols: (() => {
+          const rect = sel => { const el = document.querySelector(sel); return el ? el.getBoundingClientRect() : null; };
+          const a = rect('.week-progress-card'), b = rect('.steps-card'), c = rect('.quick-card-home');
+          if (!a || !b || !c) return null;
+          return { left: [Math.round(a.left), Math.round(b.left), Math.round(c.left)], width: [Math.round(a.width), Math.round(b.width), Math.round(c.width)] };
+        })(),
+        titles: {
+          courses: (document.querySelector('#courses-title') || {}).textContent || '',
+          steps: (document.querySelector('#steps-title') || {}).textContent || '',
+          quick: (document.querySelector('#quick-title') || {}).textContent || '',
+          recent: (document.querySelector('#recent-title') || {}).textContent || '',
+          eyebrowCount: document.querySelectorAll('.home-page .courses-card .eyebrow, .home-page .steps-card .eyebrow, .home-page .quick-card-home .eyebrow, .home-page .recent-card .eyebrow').length
+        },
+        todayInfo: (() => {
+          const card = document.querySelector('.today-card');
+          const titleEl = document.querySelector('#today-title');
+          if (!card || !titleEl) return null;
+          const kicker = (document.querySelector('.today-kicker') || {}).innerText || '';
+          const metas = Array.from(document.querySelectorAll('.today-card .today-meta > *')).map(e => e.innerText.replace(/\s+/g, ' ').trim());
+          const txt = card.innerText;
+          const subjCount = (txt.match(/通用基础/g) || []).length;
+          const weekCount = (txt.match(/第 1 周/g) || []).length;
+          const t = titleEl.getBoundingClientRect();
+          const birds = document.querySelector('.today-art .art-birds');
+          let birdsOverlap = null, birdsPos = null;
+          if (birds) {
+            const r = birds.getBoundingClientRect();
+            birdsOverlap = !(r.right <= t.left || r.left >= t.right || r.bottom <= t.top || r.top >= t.bottom);
+            const cr = card.getBoundingClientRect();
+            birdsPos = { x: Math.round(r.left - cr.left), y: Math.round(r.top - cr.top) };
+          }
+          return {
+            kicker: kicker.replace(/\s+/g, ' ').trim(), title: titleEl.textContent.trim(),
+            expectedTitle: CCAA.COURSE.weeks[0].days[0].title,
+            metas, subjCount, weekCount, birdsOverlap, birdsPos
+          };
+        })(),
+        type: {
+          courseName: parseFloat(getComputedStyle(document.querySelector('.course-name')).fontSize),
+          courseMeta: parseFloat(getComputedStyle(document.querySelector('.course-meta')).fontSize),
+          stepTitle: parseFloat(getComputedStyle(document.querySelector('.step-title')).fontSize),
+          stepText: (() => { const e = document.querySelector('.step-text'); return e ? parseFloat(getComputedStyle(e).fontSize) : 0; })(),
+          muted: getComputedStyle(document.querySelector('.course-tag')).color
+        }
       };
     })()`);
     check(homeNew.vw === 1280, "桌面验收视口为 1280 宽", String(homeNew.vw));
@@ -304,6 +357,16 @@ async function main() {
     check(homeNew.dateOk, "首行显示真实日期", homeNew.date);
     check(homeNew.courseRows === 5 && homeNew.courseIcons === 5, "五科课程清单齐全且各有定制双色线图标", JSON.stringify({ rows: homeNew.courseRows, icons: homeNew.courseIcons }));
     check(homeNew.quickLinks === 4, "右侧含复盘与快捷操作入口", String(homeNew.quickLinks));
+    check(!!homeNew.ringText && Math.abs(homeNew.ringText.dx) <= 1 && Math.abs(homeNew.ringText.dy) <= 2, "进度环数字在圆心水平垂直居中", JSON.stringify(homeNew.ringText));
+    check(!!homeNew.rightCols && new Set(homeNew.rightCols.left).size === 1 && Math.max(...homeNew.rightCols.width) - Math.min(...homeNew.rightCols.width) <= 1, "上下两排右侧卡片同宽且左对齐", JSON.stringify(homeNew.rightCols));
+    check(homeNew.titles.courses === "五科课程" && homeNew.titles.steps === "今日任务" && homeNew.titles.quick === "复盘与快捷" && homeNew.titles.recent === "近期记录", "首页卡片用直白标题替代说明性口号", JSON.stringify(homeNew.titles));
+    check(homeNew.titles.eyebrowCount === 0, "首页各卡片不再保留多余的说明性小眉题", String(homeNew.titles.eyebrowCount));
+    check(homeNew.todayInfo.title === homeNew.todayInfo.expectedTitle && !/^学习日/.test(homeNew.todayInfo.title), "今日标题只保留当天任务、不含「学习日 1 ·」前缀", homeNew.todayInfo.title);
+    check(homeNew.todayInfo.kicker.indexOf("第 1 周") !== -1 && homeNew.todayInfo.metas.join("|").indexOf("通用基础") !== -1 && homeNew.todayInfo.metas.join("|").indexOf("60 分钟") !== -1 && homeNew.todayInfo.metas.join("|").indexOf("学习日 1 / 5") !== -1 && homeNew.todayInfo.metas.length === 3, "今日副信息一排：科目、约 60 分钟、学习日 1 / 5", JSON.stringify(homeNew.todayInfo.metas));
+    check(homeNew.todayInfo.subjCount === 1 && homeNew.todayInfo.weekCount === 1, "今日卡内科目与周次各只出现一次", JSON.stringify({ subj: homeNew.todayInfo.subjCount, week: homeNew.todayInfo.weekCount }));
+    check(homeNew.todayInfo.birdsOverlap === false && homeNew.todayInfo.birdsPos && homeNew.todayInfo.birdsPos.x > 330 && homeNew.todayInfo.birdsPos.y < 150, "飞鸟移到旗帜上方靠右且不与标题重叠", JSON.stringify(homeNew.todayInfo.birdsPos));
+    check(homeNew.type.courseName >= 14.5 && homeNew.type.courseMeta >= 13 && homeNew.type.stepTitle >= 14.5 && homeNew.type.stepText >= 14, "五科列表与任务正文放大到 14–16px", JSON.stringify(homeNew.type));
+    check(homeNew.type.muted === "rgb(85, 98, 124)", "蓝灰次要文字已加深对比度", homeNew.type.muted);
     check(!homeNew.hero, "已移除旧的首屏宣传 Hero 卡");
     check(homeNew.bg === "rgb(246, 248, 252)" && homeNew.headerBg === "rgb(255, 255, 255)" && homeNew.headerBorder === "1px", "浅冷灰底 + 白色顶栏细下边", JSON.stringify({ bg: homeNew.bg, headerBg: homeNew.headerBg, border: homeNew.headerBorder }));
     check(homeNew.tools === "#/data,#/history", "顶栏右侧含数据备份图标与考试记录入口", homeNew.tools);

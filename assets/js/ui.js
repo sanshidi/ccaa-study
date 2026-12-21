@@ -203,7 +203,7 @@
       "</g>" +
 
       // 飞鸟
-      '<g fill="none" stroke="#27348f" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 10)">' +
+      '<g class="art-birds" fill="none" stroke="#27348f" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" transform="translate(238 -52)">' +
         '<path d="M112 98c4-5 8-5 12 0 4-5 8-5 12 0"/>' +
         '<path d="M148 78c3.4-4 6.8-4 10 0 3.2-4 6.6-4 10 0"/>' +
         '<path d="M170 108c2.8-3.4 5.6-3.4 8.4 0 2.8-3.4 5.6-3.4 8.4 0"/>' +

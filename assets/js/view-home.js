@@ -117,10 +117,11 @@
     else if (allDone) { ctaLabel = "去整卷模拟"; ctaIcon = "timer"; }
     const ctaHref = active ? "#/exam/run" : pendingHref;
 
+    /* 标题只保留当天任务本身；周次只在眉题出现一次，科目 / 时长 / 学习日进度放在副信息一排 */
     let heading;
     if (allDone) heading = "16 周路线已全部打卡";
     else if (isWeekend) heading = "周末整卷 · " + (cw.weekend.subject ? examName(cw.weekend.subject) : "自选薄弱科目");
-    else heading = "学习日 " + (task.itemIndex + 1) + " · " + day.title;
+    else heading = day.title;
 
     let secondHref, secondLabel, secondIcon;
     if (allDone) { secondHref = "#/wrong"; secondLabel = "打开错题本"; secondIcon = "notebook"; }
@@ -132,19 +133,18 @@
     const todayMeta = h("div", { class: "today-meta" });
     if (allDone) {
       todayMeta.appendChild(h("span", { class: "pill pill-pass" }, icon("check-circle", 14), "全部完成"));
-      todayMeta.appendChild(h("span", { class: "meta-item" }, icon("map", 15), h("span", { text: "16 周 · 共 " + CCAA.CONFIG.totalWeeks + " 周" })));
+    } else if (isWeekend) {
+      todayMeta.appendChild(h("span", { class: "meta-item" }, icon("clock", 15), h("span", { text: "120 分钟" })));
+      todayMeta.appendChild(h("span", { class: "meta-item" }, icon("list", 15), h("span", { text: "闭卷 · 满分 100" })));
     } else {
       todayMeta.appendChild(cw.subject === "review" ? ui.subjectChip(null, "复盘冲刺") : ui.subjectChip(cw.subject));
-      todayMeta.appendChild(h("span", { class: "meta-item" }, icon("map", 15), h("span", { text: "第 " + cw.week + " 周 · " + weekLabel(cw) })));
-      todayMeta.appendChild(isWeekend
-        ? h("span", { class: "meta-item" }, icon("clock", 15), h("span", { text: "120 分钟" }))
-        : h("span", { class: "meta-item" }, icon("clock", 15), h("span", { text: "约 60 分钟 · 学习日 " + (task.itemIndex + 1) + " / 5" }))
-      );
+      todayMeta.appendChild(h("span", { class: "meta-item" }, icon("clock", 15), h("span", { text: "约 60 分钟" })));
+      todayMeta.appendChild(h("span", { class: "meta-item" }, icon("list", 15), h("span", { text: "学习日 " + (task.itemIndex + 1) + " / 5" })));
     }
 
     const todayCard = h("section", { class: "today-card", "aria-labelledby": "today-title" },
       h("div", { class: "today-card-main" },
-        h("p", { class: "today-kicker" }, icon("target", 15), h("span", { text: allDone ? "今日学习 · 全部完成" : (isWeekend ? "今日学习 · 周末整卷" : "今日学习 · 第 " + cw.week + " 周") })),
+        h("p", { class: "today-kicker" }, icon("target", 15), h("span", { text: allDone ? "今日学习 · 全部完成" : "今日学习 · 第 " + cw.week + " 周" })),
         h("h2", { class: "today-title", id: "today-title", text: heading }),
         todayMeta,
         allDone ? h("p", { class: "today-desc", text: "整条路线已经走完。用整卷模拟和错题本保持手感，把错题清零即可。" }) : null,
@@ -291,10 +291,7 @@
 
     const stepsCard = h("section", { class: "steps-card card", "aria-labelledby": "steps-title" },
       h("div", { class: "section-head" },
-        h("div", {},
-          h("p", { class: "eyebrow", text: "今日任务" }),
-          h("h2", { class: "section-title", id: "steps-title", text: allDone ? "路线已走完" : (isWeekend ? "周末整卷安排" : "三步走完今天") })
-        ),
+        h("h2", { class: "section-title", id: "steps-title", text: "今日任务" }),
         stepsSub ? h("span", { class: "muted-text", text: stepsSub }) : null
       ),
       stepsEl
@@ -311,10 +308,7 @@
     ];
     const quickCard = h("section", { class: "quick-card-home card", "aria-labelledby": "quick-title" },
       h("div", { class: "section-head" },
-        h("div", {},
-          h("p", { class: "eyebrow", text: "复盘与快捷" }),
-          h("h2", { class: "section-title", id: "quick-title", text: "错题和手感，随时照看" })
-        )
+        h("h2", { class: "section-title", id: "quick-title", text: "复盘与快捷" })
       ),
       h("div", { class: "quick-links" }, quickItems.map(function (it) {
         return h("a", { class: "quick-link", href: it.href },
@@ -348,10 +342,7 @@
     });
     const coursesCard = h("section", { class: "courses-card card", "aria-labelledby": "courses-title" },
       h("div", { class: "section-head" },
-        h("div", {},
-          h("p", { class: "eyebrow", text: "五科课程" }),
-          h("h2", { class: "section-title", id: "courses-title", text: "按科目看章节、题量与真实进度" })
-        ),
+        h("h2", { class: "section-title", id: "courses-title", text: "五科课程" }),
         h("a", { class: "text-link", href: "#/learn" }, h("span", { text: "全部讲义" }), icon("arrow-right", 15))
       ),
       h("div", { class: "course-list" }, courseRows)
@@ -406,10 +397,7 @@
     }
     frag.appendChild(h("section", { class: "recent-card card", "aria-labelledby": "recent-title" },
       h("div", { class: "section-head" },
-        h("div", {},
-          h("p", { class: "eyebrow", text: "近期记录" }),
-          h("h2", { class: "section-title", id: "recent-title", text: "最近 5 条" })
-        ),
+        h("h2", { class: "section-title", id: "recent-title", text: "近期记录" }),
         h("a", { class: "text-link", href: "#/history" }, h("span", { text: "全部记录" }), icon("arrow-right", 15))
       ),
       recentEl
