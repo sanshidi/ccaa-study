@@ -356,7 +356,7 @@ async function main() {
     check(homeNew.checks === 6 && homeNew.ring, "本周进度卡含精细进度环与 6 次打卡状态", JSON.stringify({ checks: homeNew.checks, ring: homeNew.ring }));
     check(homeNew.dateOk, "首行显示真实日期", homeNew.date);
     check(homeNew.courseRows === 5 && homeNew.courseIcons === 5, "五科课程清单齐全且各有定制双色线图标", JSON.stringify({ rows: homeNew.courseRows, icons: homeNew.courseIcons }));
-    check(homeNew.quickLinks === 5, "右侧含复盘与快捷操作入口（5 项，含薄弱分析）", String(homeNew.quickLinks));
+    check(homeNew.quickLinks === 6, "右侧含复盘与快捷操作入口（6 项，含薄弱分析与历年考情）", String(homeNew.quickLinks));
     check(!!homeNew.ringText && Math.abs(homeNew.ringText.dx) <= 1 && Math.abs(homeNew.ringText.dy) <= 2, "进度环数字在圆心水平垂直居中", JSON.stringify(homeNew.ringText));
     check(!!homeNew.rightCols && new Set(homeNew.rightCols.left).size === 1 && Math.max(...homeNew.rightCols.width) - Math.min(...homeNew.rightCols.width) <= 1, "上下两排右侧卡片同宽且左对齐", JSON.stringify(homeNew.rightCols));
     check(homeNew.titles.courses === "五科课程" && homeNew.titles.steps === "今日任务" && homeNew.titles.quick === "复盘与快捷" && homeNew.titles.recent === "近期记录", "首页卡片用直白标题替代说明性口号", JSON.stringify(homeNew.titles));
@@ -699,7 +699,7 @@ async function main() {
       const links = Array.from(document.querySelectorAll('.quick-link')).map(a => ({ href: a.getAttribute('href'), text: a.textContent.replace(/\\s+/g, ' ').trim() }));
       return { n: links.length, links };
     })()`);
-    check(eHome.n === 5 && eHome.links.some(l => l.href === "#/weak" && l.text.indexOf("薄弱分析") !== -1), "首页快捷区 5 项且含「薄弱分析」入口", JSON.stringify(eHome.links));
+    check(eHome.n === 6 && eHome.links.some(l => l.href === "#/weak" && l.text.indexOf("薄弱分析") !== -1) && eHome.links.some(l => l.href === "#/trends" && l.text.indexOf("历年考情") !== -1), "首页快捷区 6 项且含「薄弱分析」「历年考情」入口", JSON.stringify(eHome.links));
 
     // 模拟考试首页：五科 × 5 套固定卷选择器
     await nav(w, "#/exam", "document.querySelectorAll('.paper-pick').length === 25", "模拟考试首页固定卷选择");
@@ -1008,6 +1008,211 @@ async function main() {
     check(await evaluate(w, "typeof CCAA.views.weak === 'function' && typeof CCAA.services.chapterAnalysis === 'function' && typeof CCAA.services.papersOf === 'function'"), "薄弱分析与固定卷视图 / 服务已挂到全局命名空间");
     await closePage(w);
 
+    /* ═══════════ F. 历年考情分析 #/trends ═══════════ */
+    group("F. 历年考情分析 #/trends：筛选统计 / 来源与跳转 / 原创变式（1280×900）");
+    const t = await newPage();
+    await load(t, base + "/");
+
+    // 首页快捷入口 + 页脚入口
+    const tHome = await evaluate(t, `(() => {
+      const a = document.querySelector('.quick-link[href="#/trends"]');
+      const f = document.querySelector('.site-footer a[href="#/trends"]');
+      return { quick: !!a, text: a ? a.textContent.replace(/\\s+/g, ' ').trim() : '', foot: f ? f.textContent.trim() : '' };
+    })()`);
+    check(tHome.quick && tHome.text.indexOf("历年考情") !== -1 && tHome.foot === "历年考情", "首页快捷区与页脚均有「历年考情」入口", JSON.stringify(tHome));
+
+    // 专项练习页入口
+    await nav(t, "#/practice?subject=qms", "!!document.querySelector('#trends-card')", "练习页历年考情入口");
+    const tPractice = await evaluate(t, `(() => {
+      const c = document.querySelector('#trends-card');
+      const a = c ? c.querySelector('#quick-trends') : null;
+      return { title: c ? (c.querySelector('.quick-title') || {}).textContent : '', href: a ? a.getAttribute('href') : '', text: a ? a.textContent.trim() : '' };
+    })()`);
+    check(tPractice.title === "历年考情分析" && tPractice.href === "#/trends" && /查看考情分析/.test(tPractice.text), "专项练习页提供「历年考情分析」入口", JSON.stringify(tPractice));
+    await shot(t, "desktop-practice-trends-card");
+
+    // 从练习页点击进入 → 默认通用基础 / 全部年份
+    await evaluate(t, "document.querySelector('#quick-trends').click()");
+    await waitFor(t, "location.hash === '#/trends' && !!document.querySelector('.trends-page') && document.querySelectorAll('.trend-theme').length === 5", "练习页跳转历年考情");
+    await sleep(220);
+    const tDef = await evaluate(t, `(() => {
+      const q = sel => document.querySelector(sel);
+      const summary = q('.trend-summary');
+      const themes = Array.from(document.querySelectorAll('.trend-theme'));
+      const first = themes[0];
+      const srcs = first ? Array.from(first.querySelectorAll('.trend-src')).map(a => ({ href: a.href, target: a.target, rel: a.rel, title: a.title, text: a.textContent.replace(/\\s+/g, ' ').trim(), page: a.dataset.page, seq: a.dataset.seq })) : [];
+      const pages = Array.from(document.querySelectorAll('.trend-page')).map(p => ({ id: p.dataset.page, date: p.dataset.date, n: p.querySelectorAll('.trend-seq-item').length, seqs: Array.from(p.querySelectorAll('.trend-seq-item')).map(li => ({ seq: li.dataset.seq, theme: li.dataset.theme, flag: !!li.querySelector('.trend-seq-flag') })) }));
+      const variants = Array.from(document.querySelectorAll('.trend-variant')).map(v => ({ id: v.dataset.variant, theme: v.dataset.theme, opts: v.querySelectorAll('.trend-opt').length, submitDisabled: v.querySelector('.trend-vsubmit') ? v.querySelector('.trend-vsubmit').disabled : null, state: v.dataset.state }));
+      return {
+        hash: location.hash,
+        docTitle: document.title,
+        subject: summary ? summary.dataset.subject : '',
+        year: summary ? summary.dataset.year : '',
+        subtitle: summary ? (summary.querySelector('.trend-summary-title .section-title') || {}).textContent : '',
+        stats: summary ? Array.from(summary.querySelectorAll('.trend-stats .wm-val')).map(e => e.textContent) : [],
+        themeN: themes.length,
+        themeData: themes.map(a => ({ theme: a.dataset.theme, count: a.dataset.count, pages: a.dataset.pages, name: (a.querySelector('.trend-theme-name') || {}).textContent || '', meta: (a.querySelector('.trend-theme-meta') || {}).textContent || '', learn: a.querySelector('.trend-learn') ? a.querySelector('.trend-learn').getAttribute('href') : '', practice: a.querySelector('.trend-practice') ? a.querySelector('.trend-practice').getAttribute('href') : '', practiceText: a.querySelector('.trend-practice') ? a.querySelector('.trend-practice').textContent.replace(/\\s+/g, ' ').trim() : '' })),
+        srcs,
+        pages,
+        variants,
+        outline: {
+          chips: Array.from(document.querySelectorAll('.trend-outline-chips .trend-outline-chip')).map(e => e.textContent.replace(/\\s+/g, ' ').trim()),
+          notes: Array.from(document.querySelectorAll('.trend-outline .trend-notes:not(.is-common) li')).map(li => li.textContent),
+          common: document.querySelectorAll('.trend-outline .trend-notes.is-common li').length,
+          src: (document.querySelector('.trend-outline-src') || {}).textContent || '',
+          link: (() => { const a = document.querySelector('.trend-outline-link'); return a ? { href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel'), text: a.textContent.replace(/\\s+/g, ' ').trim() } : null; })()
+        },
+        mainText: document.querySelector('#main').innerText,
+        notices: Array.from(document.querySelectorAll('.trend-notice-list li')).map(li => li.textContent),
+        legend: Array.from(document.querySelectorAll('.trend-legend-item')).map(e => e.textContent.replace(/\\s+/g, ' ').trim()),
+        catalog: { items: document.querySelectorAll('.trend-cat-item').length, analyzed: document.querySelectorAll('.trend-cat-item[data-analyzed="true"]').length, un: document.querySelectorAll('.trend-cat-item[data-analyzed="false"]').length, sum: (document.querySelector('#trend-catalog .trend-details-summary') || {}).textContent || '' },
+        yearChips: Array.from(document.querySelectorAll('.trend-year')).map(e => e.dataset.year),
+        tabs: Array.from(document.querySelectorAll('.trend-tab')).map(e => e.dataset.subject)
+      };
+    })()`);
+    check(tDef.hash === "#/trends" && tDef.docTitle.indexOf("通用基础 · 历年考情分析") !== -1, "从练习页进入 #/trends 默认通用基础，标题为「通用基础 · 历年考情分析」", tDef.docTitle);
+    check(tDef.subject === "general" && tDef.year === "all" && tDef.subtitle === "通用基础 · 全部年份" && tDef.stats.join("|") === "30 题|3 / 8 页|23 个|5 个", "默认统计：30 条样本 / 覆盖 3 / 8 页 / 23 个主题 / 5 个重复主题", JSON.stringify({ stats: tDef.stats, sub: tDef.subtitle }));
+    check(tDef.tabs.join(",") === "general,itsms,qms,mgmt,isms" && tDef.yearChips.join(",") === "all,2024,2023", "科目筛选 5 项、年份筛选只列出该科已分析页出现的年份", JSON.stringify({ tabs: tDef.tabs, years: tDef.yearChips }));
+    const fTheme = tDef.themeData[0] || {};
+    check(tDef.themeN === 5 && fTheme.theme === "gen-fa-detect" && fTheme.name === "功能法·确定（评价技术）" && fTheme.count === "3" && fTheme.pages === "3" && /讲义 g4/.test(fTheme.meta), "重复主题按次数排序：功能法·确定（评价技术）出现 3 次、覆盖 3 页并标注讲义章节", JSON.stringify(fTheme));
+    check(tDef.themeData.map(x => x.theme).join(",") === "gen-fa-detect,gen-toolbox,gen-fa-four,gen-qual,gen-law-metro", "通用基础 5 个重复主题与出现次数一致", tDef.themeData.map(x => x.theme + ":" + x.count + "/" + x.pages).join(" | "));
+    check(tDef.srcs.length === 3 && tDef.srcs.map(x => x.href).join("|") === "https://www.ccaaiso.cn/exam/2755.html|https://www.ccaaiso.cn/exam/1950.html|https://www.ccaaiso.cn/exam/1491.html" && tDef.srcs.map(x => x.text).join("|") === "2024 年 08 月 · 第 1 题|2023 年 10 月 · 第 7 题|2023 年 05 月 · 第 1 题" && tDef.srcs.map(x => x.page + "#" + x.seq).join(",") === "2755#1,1950#7,1491#1" && tDef.srcs.every(x => x.target === "_blank" && x.rel === "noopener noreferrer" && x.title.indexOf("资料编号 " + x.page) !== -1) && tDef.srcs.every(x => x.text.indexOf("页") === -1 && x.text.indexOf(".txt") === -1 && x.text.indexOf("work/") === -1), "重复考点来源显示为「YYYY 年 MM 月 · 第 N 题」，title 附资料编号，外链新窗口打开且不出现「页 · 第」", JSON.stringify(tDef.srcs.map(x => x.text + " / " + x.title)));
+    check(fTheme.learn === "#/learn/general/g4" && /^#\/practice\/run\?/.test(fTheme.practice) && /mode=ids/.test(fTheme.practice) && decodeURIComponent(fTheme.practice.split("ids=")[1] || "").split(",").join(",") === "GEN-S-088,GEN-S-032" && fTheme.practiceText === "相关章节原创练习 · 2 题", "重复考点链接对应讲义章节与相关章节原创练习（按钮标作「相关章节原创练习 · 2 题」，mode=ids）", fTheme.learn + " | " + fTheme.practice + " | " + fTheme.practiceText);
+    check(tDef.pages.length === 3 && tDef.pages.map(p => p.id + "@" + p.date).join(",") === "2755@2024-08,1950@2023-10,1491@2023-05" && tDef.pages.every(p => p.n === 10) && tDef.pages[0].seqs.map(x => x.seq).join(",") === "1,2,3,4,5,6,7,8,9,10", "来源页列表：3 页按新到旧排列，每页 10 条预览题序（1–10）", JSON.stringify(tDef.pages.map(p => p.id + ":" + p.n)));
+    check(tDef.pages[0].seqs.filter(x => x.flag).map(x => x.seq).join(",") === "1,2,7,9,10" && tDef.pages[0].seqs[0].theme === "gen-fa-detect", "来源页题序标注主题，重复主题在题序里带「重复」标记", JSON.stringify(tDef.pages[0].seqs.map(x => x.seq + ":" + x.flag)));
+    const oHead = tDef.outline.chips.join("|");
+    const oLink = tDef.outline.link || {};
+    check(tDef.outline.chips.length === 4 && /CCAA-TR-101-02:2025/.test(oHead) && /第 2 版/.test(oHead) && /2025-03-04/.test(oHead) && /2025-06-01/.test(oHead) && oLink.href === "https://www.ccaa.org.cn/#/ksdg" && oLink.target === "_blank" && oLink.rel === "noopener noreferrer" && /中国认证认可协会/.test(oLink.text) && /考试大纲/.test(oLink.text) && /大纲原文/.test(tDef.outline.src) && !/work\/|\.txt|sy1/.test(tDef.outline.src), "大纲提醒卡展示编号、版次、发布日期与实施日期，大纲原文外链指向中国认证认可协会考试大纲页（新窗口 noopener noreferrer）", oHead + " | " + JSON.stringify(oLink));
+    check(!/work\/|\.txt|sy[1-5]\.txt|页 · 第|精选原创题/.test(tDef.mainText) && /2024 年 08 月 · 第 1 题/.test(tDef.mainText) && /相关章节原创练习/.test(tDef.mainText), "考情页公开文本不含 work/sy*.txt 本地路径、「页 · 第 N 题」或「精选原创题」写法，来源显示年月 + 题序、练习标作相关章节原创练习", tDef.mainText.replace(/\s+/g, ' ').slice(0, 260));
+    check(tDef.outline.notes.length === 4 && tDef.outline.notes.join(" ").indexOf("2025-06-01") !== -1 && tDef.outline.common === 3, "给出本科旧题注意事项与五科共通考试规则", JSON.stringify({ notes: tDef.outline.notes.length, common: tDef.outline.common }));
+    check(tDef.legend.length === 3 && /第三方来源/.test(tDef.legend[0]) && /本站原创/.test(tDef.legend[1]) && /不做预测/.test(tDef.legend[2]), "页面用图例区分第三方来源、本站原创与不做预测", JSON.stringify(tDef.legend));
+    const nText = tDef.notices.join(" ");
+    check(tDef.notices.length === 6 && /未核实/.test(nText) && /预览/.test(nText) && /不等于官方考频/.test(nText) && /不做押题/.test(nText) && /不参与统计/.test(nText) && /不是第三方原题/.test(nText), "声明覆盖：第三方未核实、预览偏差、不等于官方频率或预测、不押题、未分析不参与统计", "共 " + tDef.notices.length + " 条");
+    check(tDef.catalog.items === 65 && tDef.catalog.analyzed === 16 && tDef.catalog.un === 49 && /65 条/.test(tDef.catalog.sum) && /已分析 16 条/.test(tDef.catalog.sum) && /未分析 49 条/.test(tDef.catalog.sum), "资料目录 65 条：已分析 16 条参与统计、未分析 49 条不参与统计", JSON.stringify(tDef.catalog));
+    check(tDef.variants.length === 2 && tDef.variants.map(v => v.id).join(",") === "tv-gen-1,tv-gen-2" && tDef.variants.every(v => v.opts === 4 && v.submitDisabled === true && v.state === "open"), "每科 2 道原创变式随堂卡，初始未作答、提交按钮禁用", JSON.stringify(tDef.variants));
+    await shot(t, "desktop-trends-general");
+
+    // 科目筛选：IT 服务
+    await evaluate(t, "document.querySelector('.trend-tab[data-subject=\"itsms\"]').click()");
+    await waitFor(t, "location.hash === '#/trends?subject=itsms' && !!document.querySelector('.trend-summary') && document.querySelector('.trend-summary').dataset.subject === 'itsms'", "切换到 IT 服务");
+    await sleep(180);
+    const tIts = await evaluate(t, "({ hash: location.hash, title: document.title, stats: Array.from(document.querySelectorAll('.trend-stats .wm-val')).map(e => e.textContent), themes: document.querySelectorAll('.trend-theme').length, pages: Array.from(document.querySelectorAll('.trend-page')).map(p => p.dataset.page).join(','), years: Array.from(document.querySelectorAll('.trend-year')).map(e => e.dataset.year).join(','), on: Array.from(document.querySelectorAll('.trend-tab.is-on')).map(e => e.dataset.subject).join(',') })");
+    check(tIts.stats.join("|") === "40 题|4 / 12 页|32 个|7 个" && tIts.themes === 7 && tIts.pages === "3770,2761,2358,2554" && tIts.years === "all,2025,2024,2023" && tIts.on === "itsms" && tIts.title.indexOf("IT 服务 · 历年考情分析") !== -1, "切换 IT 服务：40 条样本 / 4 / 12 页 / 32 个主题 / 7 个重复主题", JSON.stringify(tIts));
+
+    // 年份筛选：IT 服务 2025（仅 3770 一页，无重复主题）
+    await evaluate(t, "document.querySelector('.trend-year[data-year=\"2025\"]').click()");
+    await waitFor(t, "location.hash === '#/trends?subject=itsms&year=2025' && document.querySelector('.trend-summary').dataset.year === '2025' && !!document.querySelector('.trend-none')", "IT 服务 2025 年");
+    await sleep(160);
+    const tIts25 = await evaluate(t, "({ hash: location.hash, stats: Array.from(document.querySelectorAll('.trend-stats .wm-val')).map(e => e.textContent), themes: document.querySelectorAll('.trend-theme').length, noneText: (document.querySelector('.trend-none') || {}).innerText ? document.querySelector('.trend-none').innerText.replace(/\\s+/g, ' ').trim() : '', pages: Array.from(document.querySelectorAll('.trend-page')).map(p => p.dataset.page).join(','), seqs: document.querySelectorAll('.trend-page .trend-seq-item').length })");
+    check(tIts25.stats.join("|") === "10 题|1 / 12 页|10 个|0 个" && tIts25.themes === 0 && /没有重复主题/.test(tIts25.noneText) && tIts25.pages === "3770" && tIts25.seqs === 10, "IT 服务 2025 年：10 条样本 / 1 / 12 页 / 0 个重复主题，显示空态并保留来源题序", JSON.stringify(tIts25));
+    await shot(t, "desktop-trends-itsms-2025");
+
+    // 回全部年份 → 切质量基础
+    await evaluate(t, "document.querySelector('.trend-year[data-year=\"all\"]').click()");
+    await waitFor(t, "document.querySelector('.trend-summary').dataset.year === 'all' && document.querySelectorAll('.trend-theme').length === 7", "IT 服务回到全部年份");
+    await evaluate(t, "document.querySelector('.trend-tab[data-subject=\"qms\"]').click()");
+    await waitFor(t, "document.querySelector('.trend-summary').dataset.subject === 'qms' && document.querySelector('.trend-summary').dataset.year === 'all' && document.querySelectorAll('.trend-theme').length === 6", "切换到质量基础");
+    await sleep(160);
+    const tQms = await evaluate(t, "({ hash: location.hash, title: document.title, stats: Array.from(document.querySelectorAll('.trend-stats .wm-val')).map(e => e.textContent), themes: document.querySelectorAll('.trend-theme').length, years: Array.from(document.querySelectorAll('.trend-year')).map(e => e.dataset.year).join(',') })");
+    check(tQms.stats.join("|") === "30 题|3 / 20 页|24 个|6 个" && tQms.themes === 6 && tQms.years === "all,2024,2023" && tQms.hash === "#/trends?subject=qms" && tQms.title.indexOf("质量基础 · 历年考情分析") !== -1, "切换质量基础（换科目后年份重置为全部）：30 条样本 / 3 / 20 页 / 24 个主题 / 6 个重复主题", JSON.stringify(tQms));
+
+    // 质量基础 2024（仅 2274 一页，无重复主题）
+    await evaluate(t, "document.querySelector('.trend-year[data-year=\"2024\"]').click()");
+    await waitFor(t, "location.hash === '#/trends?subject=qms&year=2024' && document.querySelector('.trend-summary').dataset.year === '2024' && !!document.querySelector('.trend-none')", "质量基础 2024 年");
+    await sleep(160);
+    const tQms24 = await evaluate(t, "({ stats: Array.from(document.querySelectorAll('.trend-stats .wm-val')).map(e => e.textContent), themes: document.querySelectorAll('.trend-theme').length, none: !!document.querySelector('.trend-none'), pages: Array.from(document.querySelectorAll('.trend-page')).map(p => p.dataset.page).join(','), seqs: document.querySelectorAll('.trend-page .trend-seq-item').length })");
+    check(tQms24.stats.join("|") === "10 题|1 / 20 页|10 个|0 个" && tQms24.themes === 0 && tQms24.none && tQms24.pages === "2274" && tQms24.seqs === 10, "质量基础 2024 年：10 条样本 / 1 / 20 页 / 0 个重复主题", JSON.stringify(tQms24));
+
+    // 质量基础 2023：20 条样本、2 页、17 个主题、3 个重复主题
+    await evaluate(t, "document.querySelector('.trend-year[data-year=\"2023\"]').click()");
+    await waitFor(t, "location.hash === '#/trends?subject=qms&year=2023' && document.querySelector('.trend-summary').dataset.year === '2023' && document.querySelectorAll('.trend-theme').length === 3", "质量基础 2023 年");
+    await sleep(160);
+    const tQms23 = await evaluate(t, `(() => {
+      const first = document.querySelector('.trend-theme');
+      return {
+        stats: Array.from(document.querySelectorAll('.trend-stats .wm-val')).map(e => e.textContent),
+        themes: Array.from(document.querySelectorAll('.trend-theme')).map(a => a.dataset.theme + ":" + a.dataset.count + "/" + a.dataset.pages).join(" | "),
+        pages: Array.from(document.querySelectorAll('.trend-page')).map(p => p.dataset.page).join(','),
+        firstName: first ? (first.querySelector('.trend-theme-name') || {}).textContent : '',
+        firstSrcs: first ? Array.from(first.querySelectorAll('.trend-src')).map(a => a.textContent.replace(/\\s+/g, ' ').trim() + "->" + a.getAttribute("href")).join(" | ") : '',
+        firstPractice: first && first.querySelector('.trend-practice') ? first.querySelector('.trend-practice').getAttribute('href') : '',
+        firstPracticeText: first && first.querySelector('.trend-practice') ? first.querySelector('.trend-practice').textContent.replace(/\\s+/g, ' ').trim() : '',
+        firstLearn: first && first.querySelector('.trend-learn') ? first.querySelector('.trend-learn').getAttribute('href') : ''
+      };
+    })()`);
+    check(tQms23.stats.join("|") === "20 题|2 / 20 页|17 个|3 个" && tQms23.themes === "qms-process:2/2 | qms-19004:2/2 | qms-control-chart:2/2" && tQms23.pages === "1952,1617", "质量基础 2023 年：20 条样本 / 2 / 20 页 / 17 个主题 / 3 个跨页重复主题", JSON.stringify({ stats: tQms23.stats, themes: tQms23.themes }));
+    check(tQms23.firstName === "过程方法" && tQms23.firstSrcs === "2023 年 10 月 · 第 1 题->https://www.ccaaiso.cn/exam/1952.html | 2023 年 05 月 · 第 6 题->https://www.ccaaiso.cn/exam/1617.html" && tQms23.firstLearn === "#/learn/qms/q2" && decodeURIComponent(tQms23.firstPractice.split("ids=")[1] || "").split(",").join(",") === "QMS-S-009,QMS-S-065" && tQms23.firstPracticeText === "相关章节原创练习 · 2 题", "重复主题「过程方法」列出两页来源（年月 + 预览题序），并链接讲义 q2 与相关章节原创练习 QMS-S-009 / QMS-S-065", tQms23.firstSrcs + " | " + tQms23.firstPracticeText);
+    await shot(t, "desktop-trends-qms-2023");
+
+    // 从重复主题跳到 mode=ids 原创题练习
+    await evaluate(t, "document.querySelector('.trend-theme[data-theme=\"qms-process\"] .trend-practice').click()");
+    await waitFor(t, "location.hash.indexOf('#/practice/run') === 0 && !!document.querySelector('.q-card')", "trends 跳转相关章节原创练习");
+    await sleep(200);
+    const tRun = await evaluate(t, "({ hash: location.hash, title: (document.querySelector('.run-title') || {}).textContent || '', sub: (document.querySelector('.run-sub') || {}).innerText.replace(/\\s+/g, ' '), qCards: document.querySelectorAll('.q-card').length })");
+    check(/mode=ids/.test(tRun.hash) && /subject=qms/.test(tRun.hash) && decodeURIComponent(tRun.hash.split("ids=")[1] || "").split(",").join(",") === "QMS-S-009,QMS-S-065" && /单题重练/.test(tRun.title) && /共 2 题/.test(tRun.sub) && tRun.qCards === 1, "点击「相关章节原创练习」跳到本站 mode=ids 练习，只抽该主题相关章节 2 道原创题", tRun.hash + " | " + tRun.title + " | " + tRun.sub);
+
+    // 返回后从重复主题跳到对应讲义
+    await nav(t, "#/trends?subject=qms&year=2023", "document.querySelector('.trend-summary') && document.querySelector('.trend-summary').dataset.subject === 'qms' && document.querySelector('.trend-summary').dataset.year === '2023' && document.querySelectorAll('.trend-theme').length === 3", "返回 qms 2023 考情");
+    await evaluate(t, "document.querySelector('.trend-theme[data-theme=\"qms-process\"] .trend-learn').click()");
+    await waitFor(t, "location.hash === '#/learn/qms/q2' && document.querySelectorAll('.learn-article section').length >= 4", "trends 跳转对应讲义");
+    check(true, "点击「回读对应讲义」跳到 #/learn/qms/q2");
+
+    // 原创变式随堂卡：交互判分、解析与重做
+    await nav(t, "#/trends?subject=general", "!!document.querySelector('.trend-summary') && document.querySelector('.trend-summary').dataset.subject === 'general' && document.querySelectorAll('.trend-variant').length === 2", "回到通用基础变式卡");
+    const storeBefore = await evaluate(t, "JSON.stringify(localStorage)");
+    await evaluate(t, "document.querySelector('#variant-tv-gen-1 .trend-opt[data-idx=\"1\"]').click()");
+    await sleep(100);
+    const v1Pick = await evaluate(t, "({ state: document.querySelector('#variant-tv-gen-1').dataset.state, picked: document.querySelector('#variant-tv-gen-1 .trend-opt[data-idx=\"1\"]').classList.contains('is-picked'), pressed: document.querySelector('#variant-tv-gen-1 .trend-opt[data-idx=\"1\"]').getAttribute('aria-pressed'), submitDisabled: document.querySelector('#variant-tv-gen-1 .trend-vsubmit').disabled, fb: !!document.querySelector('#variant-tv-gen-1 .trend-vresult') })");
+    check(v1Pick.state === "open" && v1Pick.picked && v1Pick.pressed === "true" && !v1Pick.submitDisabled && !v1Pick.fb, "变式卡点选选项后高亮、提交按钮可用、提交前不显示解析", JSON.stringify(v1Pick));
+    await evaluate(t, "document.querySelector('#variant-tv-gen-1 .trend-vsubmit').click()");
+    await sleep(150);
+    const v1Res = await evaluate(t, `(() => { const c = document.querySelector('#variant-tv-gen-1'); const fb = c.querySelector('.trend-vresult'); return { state: c.dataset.state, text: fb ? fb.innerText.replace(/\\s+/g, ' ').trim() : '', correctOpts: c.querySelectorAll('.trend-opt.is-correct').length, wrongOpts: c.querySelectorAll('.trend-opt.is-wrong').length, disabledAll: Array.from(c.querySelectorAll('.trend-opt')).every(b => b.disabled), redo: !!c.querySelector('.trend-vredo'), learn: c.querySelector('.trend-vlearn') ? c.querySelector('.trend-vlearn').getAttribute('href') : '' }; })()`);
+    check(v1Res.state === "correct" && /回答正确/.test(v1Res.text) && /正确答案：B/.test(v1Res.text) && /解析：/.test(v1Res.text) && /不是第三方原题/.test(v1Res.text) && v1Res.correctOpts === 1 && v1Res.wrongOpts === 0 && v1Res.disabledAll && v1Res.redo && v1Res.learn === "#/learn/general/g4", "第 1 道原创变式（单选）提交后判对并显示答案、解析与原创声明", v1Res.text.slice(0, 120));
+
+    // 第 2 题多选：先选 A、C 两项，再取消 C，只留 A → 少选判错，正确项高亮 3 个
+    await evaluate(t, "document.querySelector('#variant-tv-gen-2 .trend-opt[data-idx=\"0\"]').click()");
+    await sleep(90);
+    await evaluate(t, "document.querySelector('#variant-tv-gen-2 .trend-opt[data-idx=\"2\"]').click()");
+    await sleep(90);
+    const v2Both = await evaluate(t, "({ s0: document.querySelector('#variant-tv-gen-2 .trend-opt[data-idx=\"0\"]').classList.contains('is-picked'), s2: document.querySelector('#variant-tv-gen-2 .trend-opt[data-idx=\"2\"]').classList.contains('is-picked'), pressed: Array.from(document.querySelectorAll('#variant-tv-gen-2 .trend-opt')).filter(b => b.getAttribute('aria-pressed') === 'true').length, disabled: document.querySelector('#variant-tv-gen-2 .trend-vsubmit').disabled })");
+    check(v2Both.s0 && v2Both.s2 && v2Both.pressed === 2 && !v2Both.disabled, "多选题可同时选中多项，全部高亮且可提交", JSON.stringify(v2Both));
+    await evaluate(t, "document.querySelector('#variant-tv-gen-2 .trend-opt[data-idx=\"2\"]').click()");
+    await sleep(90);
+    const v2Pick = await evaluate(t, "({ s0: document.querySelector('#variant-tv-gen-2 .trend-opt[data-idx=\"0\"]').classList.contains('is-picked'), s2: document.querySelector('#variant-tv-gen-2 .trend-opt[data-idx=\"2\"]').classList.contains('is-picked'), disabled: document.querySelector('#variant-tv-gen-2 .trend-vsubmit').disabled })");
+    check(v2Pick.s0 && !v2Pick.s2 && !v2Pick.disabled, "多选题再次点击可取消选中，至少选中 1 项才可提交", JSON.stringify(v2Pick));
+    await evaluate(t, "document.querySelector('#variant-tv-gen-2 .trend-vsubmit').click()");
+    await sleep(150);
+    const v2Res = await evaluate(t, `(() => { const c = document.querySelector('#variant-tv-gen-2'); const fb = c.querySelector('.trend-vresult'); return { state: c.dataset.state, text: fb ? fb.innerText.replace(/\\s+/g, ' ').trim() : '', correctOpts: c.querySelectorAll('.trend-opt.is-correct').length, wrongOpts: c.querySelectorAll('.trend-opt.is-wrong').length }; })()`);
+    check(v2Res.state === "wrong" && /回答错误/.test(v2Res.text) && /正确答案：A、B、D/.test(v2Res.text) && /你的选择：A(?!、)/.test(v2Res.text) && /解析：/.test(v2Res.text) && v2Res.correctOpts === 3 && v2Res.wrongOpts === 0, "第 2 道原创变式（多选）少选判错：标出 3 个正确项并说明你的选择与解析", v2Res.text.slice(0, 130));
+    await shot(t, "desktop-trends-variants");
+    await evaluate(t, "document.querySelector('#variant-tv-gen-2 .trend-vredo').click()");
+    await sleep(120);
+    const v2Redo = await evaluate(t, "({ state: document.querySelector('#variant-tv-gen-2').dataset.state, fb: !!document.querySelector('#variant-tv-gen-2 .trend-vresult'), pressed: Array.from(document.querySelectorAll('#variant-tv-gen-2 .trend-opt')).filter(b => b.getAttribute('aria-pressed') === 'true').length, disabled: document.querySelector('#variant-tv-gen-2 .trend-vsubmit').disabled })");
+    check(v2Redo.state === "open" && !v2Redo.fb && v2Redo.pressed === 0 && v2Redo.disabled, "点「重做本题」清空选择并恢复可作答状态", JSON.stringify(v2Redo));
+    const storeAfter = await evaluate(t, "JSON.stringify(localStorage)");
+    check(storeAfter === storeBefore, "随堂卡作答与重做只保存在本页内存，不写入 localStorage", storeAfter === storeBefore ? "ok" : ("before=" + storeBefore.length + " after=" + storeAfter.length));
+
+    // 来源页外链与目录细节
+    const tLinks = await evaluate(t, `(() => {
+      const pageLink = document.querySelector('.trend-page .trend-page-link');
+      const firstOpt = Array.from(document.querySelectorAll('#trend-catalog .trend-cat-item')).map(li => ({ page: li.dataset.page, analyzed: li.dataset.analyzed, badge: (li.querySelector('.trend-cat-badge') || {}).textContent || '', href: (li.querySelector('.trend-cat-link') || {}).getAttribute('href') || '' }));
+      return {
+        pageHref: pageLink ? pageLink.href : '', pageTarget: pageLink ? pageLink.target : '', pageRel: pageLink ? pageLink.rel : '',
+        cat: firstOpt,
+        catOpen: (() => { const d = document.querySelector('#trend-catalog'); if (!d) return null; d.querySelector('summary').click(); return d.open; })(),
+        catVisible: (() => { const d = document.querySelector('#trend-catalog'); const li = d ? d.querySelector('.trend-cat-item') : null; return !!(li && li.getBoundingClientRect().height > 0); })()
+      };
+    })()`);
+    check(tLinks.pageHref === "https://www.ccaaiso.cn/exam/2755.html" && tLinks.pageTarget === "_blank" && tLinks.pageRel === "noopener noreferrer", "来源页标题外链到第三方原页并新窗口打开", JSON.stringify({ href: tLinks.pageHref, target: tLinks.pageTarget }));
+    const tPageHeads = await evaluate(t, "Array.from(document.querySelectorAll('.trend-page')).map(p => ({ id: p.dataset.page, link: (p.querySelector('.trend-page-link') || {}).textContent.replace(/\\s+/g, ' ').trim() || '', date: (p.querySelector('.trend-page-date') || {}).textContent.replace(/\\s+/g, ' ').trim() || '', items: Array.from(p.querySelectorAll('.trend-seq-item .trend-seq-src, .trend-seq-item')).length }))");
+    check(tPageHeads.map(p => p.link).join("|") === "2024 年 08 月|2023 年 10 月|2023 年 05 月" && tPageHeads.map(p => p.date).join("|") === "资料编号 2755|资料编号 1950|资料编号 1491", "来源页卡以年月为外链标题、资料编号为侧标，不把资料编号写成页码或页", JSON.stringify(tPageHeads));
+    check(tLinks.cat.length === 65 && tLinks.cat.filter(x => x.analyzed === "true" && x.badge === "已分析").length === 16 && tLinks.cat.filter(x => x.analyzed === "false" && x.badge === "未分析 · 不参与统计").length === 49 && tLinks.cat.every(x => x.href === "https://www.ccaaiso.cn/exam/" + x.page + ".html"), "资料目录列出 65 条外链并标注已分析 / 未分析（不参与统计）", JSON.stringify({ n: tLinks.cat.length, sample: tLinks.cat.filter(x => x.analyzed === "false")[0] }));
+    check(tLinks.catOpen === true && tLinks.catVisible, "资料目录可展开查看条目", JSON.stringify({ open: tLinks.catOpen, visible: tLinks.catVisible }));
+
+    check(t.errors.length === 0, "历年考情分析全程无未捕获异常或控制台错误", t.errors.slice(0, 4).join(" ; "));
+    check(t.badResponses.length === 0, "历年考情分析全程无失败请求", t.badResponses.slice(0, 4).join(" ; "));
+    await closePage(t);
+
     /* ═══════════ B. 手机端 ═══════════ */
     group("B. 手机端（390×844，DPR 3）");
     const m = await newPage({ mobile: true });
@@ -1031,6 +1236,7 @@ async function main() {
       ["exam-intro", "#/exam/intro?subject=qms", "!!document.querySelector('#exam-start')"],
       ["wrong", "#/wrong", "document.querySelector('#main').children.length > 0"],
       ["weak", "#/weak?subject=qms", "!!document.querySelector('.weak-page') && document.querySelectorAll('.weak-chapter').length >= 1"],
+      ["trends", "#/trends?subject=qms&year=2024", "!!document.querySelector('.trends-page') && !!document.querySelector('.trend-summary') && document.querySelector('.trend-summary').dataset.subject === 'qms' && document.querySelector('.trend-summary').dataset.year === '2024' && document.querySelectorAll('.trend-page').length === 1 && document.querySelectorAll('.trend-variant').length === 2"],
       ["history", "#/history", "document.querySelector('#main').children.length > 0"],
       ["data", "#/data", "!!document.querySelector('#export-text')"]
     ];
@@ -1046,6 +1252,51 @@ async function main() {
       }
       await shot(m, "mobile-" + r[0]);
     }
+    // 手机端历年考情：筛选计数、溢出与跳转
+    await nav(m, "#/trends?subject=isms", "!!document.querySelector('.trends-page') && !!document.querySelector('.trend-summary') && document.querySelector('.trend-summary').dataset.subject === 'isms' && document.querySelectorAll('.trend-theme').length === 6", "手机 trends 信息安全");
+    await sleep(150);
+    const mTrends = await evaluate(m, "({ stats: Array.from(document.querySelectorAll('.trend-stats .wm-val')).map(e => e.textContent), themes: document.querySelectorAll('.trend-theme').length, pages: document.querySelectorAll('.trend-page').length, variants: document.querySelectorAll('.trend-variant').length, outline: (document.querySelector('.trend-outline-chips') || {}).textContent || '', tabs: Array.from(document.querySelectorAll('.trend-tab')).map(e => e.dataset.subject).join(',') })");
+    check(mTrends.stats.join("|") === "30 题|3 / 17 页|23 个|6 个" && mTrends.themes === 6 && mTrends.pages === 3 && mTrends.variants === 2 && /CCAA-TR-110-02:2026/.test(mTrends.outline) && /2026-03-06/.test(mTrends.outline) && mTrends.tabs === "general,itsms,qms,mgmt,isms", "手机端信息安全：30 条样本 / 3 / 17 页 / 23 个主题 / 6 个重复主题，大纲编号与实施日正确", JSON.stringify(mTrends));
+    await shot(m, "mobile-trends-isms");
+
+    // 手机点科目 → 管认基础 → 再点 2024 年
+    await evaluate(m, "document.querySelector('.trend-tab[data-subject=\"mgmt\"]').click()");
+    await waitFor(m, "location.hash === '#/trends?subject=mgmt' && document.querySelector('.trend-summary').dataset.subject === 'mgmt' && document.querySelectorAll('.trend-theme').length === 8", "手机切换管认基础");
+    await sleep(160);
+    const mMgmt = await evaluate(m, "Array.from(document.querySelectorAll('.trend-stats .wm-val')).map(e => e.textContent).join('|')");
+    check(mMgmt === "30 题|3 / 8 页|21 个|8 个", "手机端切换管认基础：30 条样本 / 3 / 8 页 / 21 个主题 / 8 个重复主题", mMgmt);
+    await evaluate(m, "document.querySelector('.trend-year[data-year=\"2024\"]').click()");
+    await waitFor(m, "location.hash === '#/trends?subject=mgmt&year=2024' && document.querySelector('.trend-summary').dataset.year === '2024' && document.querySelectorAll('.trend-theme').length === 1", "手机切到 2024 年");
+    await sleep(170);
+    const mTrends24 = await evaluate(m, "({ stats: Array.from(document.querySelectorAll('.trend-stats .wm-val')).map(e => e.textContent), name: (document.querySelector('.trend-theme-name') || {}).textContent || '', count: (document.querySelector('.trend-count') || {}).textContent || '', pages: Array.from(document.querySelectorAll('.trend-page')).map(p => p.dataset.page).join(','), srcs: Array.from(document.querySelectorAll('.trend-src')).map(a => a.textContent.replace(/\\s+/g, ' ').trim() + '->' + a.getAttribute('href')).join(' | ') })");
+    check(mTrends24.stats.join("|") === "10 题|1 / 8 页|9 个|1 个" && mTrends24.name === "审核方案监视与评审" && mTrends24.count === "出现 2 次 · 覆盖 1 页" && mTrends24.pages === "2271" && mTrends24.srcs === "2024 年 03 月 · 第 3 题->https://www.ccaaiso.cn/exam/2271.html | 2024 年 03 月 · 第 9 题->https://www.ccaaiso.cn/exam/2271.html", "手机端按年份筛选：管认基础 2024 年 10 条样本 / 1 / 8 页 / 1 个重复主题（2271 资料 2024 年 03 月第 3、9 题）", JSON.stringify(mTrends24));
+    const mTrendsOverflow = await overflowReport(m);
+    check(mTrendsOverflow.scrollWidth <= mTrendsOverflow.vw + 1 && mTrendsOverflow.bodyScrollWidth <= mTrendsOverflow.vw + 1 && mTrendsOverflow.offenders.length === 0, "手机 trends 筛选到 2024 年后不横向溢出", "vw=" + mTrendsOverflow.vw + " scrollWidth=" + mTrendsOverflow.scrollWidth + " " + mTrendsOverflow.offenders.join(" ; "));
+    await shot(m, "mobile-trends-mgmt-2024");
+
+    // 手机端变式卡作答后不溢出
+    await evaluate(m, "document.querySelector('#variant-tv-mgt-1 .trend-opt[data-idx=\"1\"]').click()");
+    await sleep(110);
+    await evaluate(m, "document.querySelector('#variant-tv-mgt-1 .trend-vsubmit').click()");
+    await sleep(160);
+    const mVar = await evaluate(m, "({ state: document.querySelector('#variant-tv-mgt-1').dataset.state, fb: /回答正确/.test((document.querySelector('#variant-tv-mgt-1 .trend-vresult') || {}).innerText || ''), exp: !!(document.querySelector('#variant-tv-mgt-1 .trend-vexp') || {}).textContent })");
+    check(mVar.state === "correct" && mVar.fb && mVar.exp, "手机端原创变式可点选、提交并显示解析", JSON.stringify(mVar));
+    const mVarOverflow = await overflowReport(m);
+    check(mVarOverflow.scrollWidth <= mVarOverflow.vw + 1 && mVarOverflow.bodyScrollWidth <= mVarOverflow.vw + 1 && mVarOverflow.offenders.length === 0, "手机 trends 变式卡提交解析后不横向溢出", "vw=" + mVarOverflow.vw + " scrollWidth=" + mVarOverflow.scrollWidth + " " + mVarOverflow.offenders.join(" ; "));
+    await shot(m, "mobile-trends-mgmt-2024-variant");
+
+    // 手机端跳转：对应讲义 + 相关章节原创练习
+    await evaluate(m, "document.querySelector('.trend-learn').click()");
+    await waitFor(m, "location.hash === '#/learn/mgmt/m6' && document.querySelectorAll('.learn-article section').length >= 4", "手机 trends 讲义跳转");
+    check(true, "手机端「回读对应讲义」跳到 #/learn/mgmt/m6");
+    await nav(m, "#/trends?subject=mgmt&year=2024", "!!document.querySelector('.trend-summary') && document.querySelector('.trend-summary').dataset.subject === 'mgmt' && document.querySelector('.trend-summary').dataset.year === '2024' && !!document.querySelector('.trend-practice')", "手机返回 trends 2024");
+    const mPracticeText = await evaluate(m, "document.querySelector('.trend-practice').textContent.replace(/\\s+/g, ' ').trim()");
+    await evaluate(m, "document.querySelector('.trend-practice').click()");
+    await waitFor(m, "location.hash.indexOf('#/practice/run') === 0 && !!document.querySelector('.q-card')", "手机 trends 相关章节原创练习跳转");
+    await sleep(200);
+    const mRun = await evaluate(m, "({ hash: location.hash, sub: (document.querySelector('.run-sub') || {}).innerText.replace(/\\s+/g, ' '), title: (document.querySelector('.run-title') || {}).textContent || '', q: document.querySelectorAll('.q-card').length })");
+    check(mPracticeText === "相关章节原创练习 · 2 题" && /mode=ids/.test(mRun.hash) && /subject=mgmt/.test(mRun.hash) && decodeURIComponent(mRun.hash.split("ids=")[1] || "").split(",").join(",") === "MGT-S-108,MGT-M-010" && /单题重练/.test(mRun.title) && /共 2 题/.test(mRun.sub) && mRun.q === 1, "手机端重复考点跳到本站相关章节原创练习（按钮「相关章节原创练习 · 2 题」，MGT-S-108 / MGT-M-010 共 2 题）", mPracticeText + " | " + mRun.hash + " | " + mRun.title + " | " + mRun.sub);
+
     // 手机模考进行中
     await nav(m, "#/exam/intro?subject=qms", "!!document.querySelector('#exam-start')", "手机考前说明");
     await evaluate(m, "document.querySelector('#exam-start').click()");
@@ -1127,6 +1378,7 @@ async function main() {
       ["wrong", "#/wrong", "document.querySelector('#main').children.length > 0"],
       ["weak", "#/weak?subject=qms", "!!document.querySelector('.weak-page') && document.querySelectorAll('.weak-chapter').length >= 1"],
       ["weak-focus", "#/weak?subject=qms&chapter=q1", "document.querySelectorAll('.weak-chapter').length === 1 && !!document.querySelector('.weak-case')"],
+      ["trends", "#/trends?subject=qms&year=2024", "!!document.querySelector('.trends-page') && !!document.querySelector('.trend-summary') && document.querySelector('.trend-summary').dataset.year === '2024' && !!document.querySelector('.trend-variant')"],
       ["data", "#/data", "!!document.querySelector('#export-text')"]
     ];
     for (const r of narrowRoutes) {

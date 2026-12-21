@@ -23,7 +23,7 @@ const SUBJECT_IDS = ["general", "itsms", "qms", "mgmt", "isms"];
 const DATA_FILES = ["data/subjects.js", "data/course.js"]
   .concat(SUBJECT_IDS.map((id) => "data/learn-" + id + ".js"))
   .concat(SUBJECT_IDS.map((id) => "data/questions-" + id + ".js"))
-  .concat(["data/cases.js"]);
+  .concat(["data/cases.js", "data/trends.js"]);
 const CORE_FILES = ["assets/js/ui.js", "assets/js/engine.js", "assets/js/store.js", "assets/js/services.js"];
 
 const sandbox = loadCCAA(DATA_FILES.concat(CORE_FILES), { URLSearchParams: URLSearchParams, location: { hash: "" } });
@@ -1405,6 +1405,8 @@ s8.test("dispatch：各路由映射到正确视图与导航高亮项", function 
     ["#/weak", "weak", ""],
     ["#/weak?subject=qms", "weak", ""],
     ["#/weak?subject=general&chapter=g1", "weak", ""],
+    ["#/trends", "trends", ""],
+    ["#/trends?subject=qms&year=2024", "trends", ""],
     ["#/history", "history", "exam"],
     ["#/data", "data", ""],
     ["#/no-such-page", "notFound", ""]
@@ -1563,7 +1565,7 @@ s10.test("index.html 引用的脚本 / 样式 / 图标全部存在且为相对�
     assert.ok(exists(ref), "引用的资源不存在：" + ref);
   });
   const scripts = refs.filter(function (r) { return r.slice(-3) === ".js"; });
-  DATA_FILES.concat(CORE_FILES, ["assets/js/app.js", "assets/js/view-home.js", "assets/js/view-plan.js", "assets/js/view-practice.js", "assets/js/view-exam.js", "assets/js/view-wrong.js", "assets/js/view-weak.js", "assets/js/view-data.js"]).forEach(function (f) {
+  DATA_FILES.concat(CORE_FILES, ["assets/js/app.js", "assets/js/view-home.js", "assets/js/view-plan.js", "assets/js/view-practice.js", "assets/js/view-exam.js", "assets/js/view-wrong.js", "assets/js/view-weak.js", "assets/js/view-trends.js", "assets/js/view-data.js"]).forEach(function (f) {
     assert.ok(scripts.indexOf(f) !== -1, "index.html 未加载 " + f);
   });
   // 加载顺序：数据 → ui → engine → store → services → app → 视图
@@ -1579,7 +1581,7 @@ s10.test("index.html 引用的脚本 / 样式 / 图标全部存在且为相对�
 });
 
 s10.test("视图与业务脚本不使用 innerHTML / document.write 写入动态内容", function () {
-  const viewFiles = ["assets/js/view-home.js", "assets/js/view-plan.js", "assets/js/view-practice.js", "assets/js/view-exam.js", "assets/js/view-wrong.js", "assets/js/view-weak.js", "assets/js/view-data.js", "assets/js/app.js", "assets/js/services.js", "assets/js/engine.js", "assets/js/store.js"];
+  const viewFiles = ["assets/js/view-home.js", "assets/js/view-plan.js", "assets/js/view-practice.js", "assets/js/view-exam.js", "assets/js/view-wrong.js", "assets/js/view-weak.js", "assets/js/view-trends.js", "assets/js/view-data.js", "assets/js/app.js", "assets/js/services.js", "assets/js/engine.js", "assets/js/store.js"];
   viewFiles.forEach(function (f) {
     const src = readText(f);
     assert.ok(!/\.innerHTML\s*=/.test(src), f + " 不应写 innerHTML");
@@ -1611,7 +1613,7 @@ s10.test("数据文件不含脚本片段；config 关键参数正确", function 
   assert.equal(c.weakWatch, 80);
   assert.equal(c.fixedPapersPerSubject, 5);
   // 可选配置文件均存在
-  ["assets/css/style.css", "assets/favicon.svg", "assets/js/view-home.js", "assets/js/view-exam.js", "assets/js/view-weak.js", "data/cases.js", "docs/CONTENT-SPEC.md"].forEach(function (f) {
+  ["assets/css/style.css", "assets/favicon.svg", "assets/js/view-home.js", "assets/js/view-exam.js", "assets/js/view-weak.js", "assets/js/view-trends.js", "data/cases.js", "data/trends.js", "docs/CONTENT-SPEC.md"].forEach(function (f) {
     assert.ok(exists(f), "缺少文件：" + f);
   });
 });
@@ -2402,9 +2404,349 @@ s16.test("薄弱分析链接：针对练习、错题重练与回读讲义参数�
   assert.equal(a2.chapters.every(function (c) { return c.attempts === 0; }), true);
 });
 
+/* ═══════════════════════ 17. 历年考情分析 ═══════════════════════ */
+
+const s17 = suite("17. 历年考情分析：证据口径、筛选统计、目录、大纲提醒、原创变式与页面接入");
+const TREND_PAGES = {
+  general: { "1491": "2023-05", "1950": "2023-10", "2755": "2024-08" },
+  itsms: { "2554": "2023-10", "2358": "2024-03", "2761": "2024-08", "3770": "2025-10" },
+  qms: { "1617": "2023-05", "1952": "2023-10", "2274": "2024-03" },
+  mgmt: { "1625": "2023-05", "1951": "2023-10", "2271": "2024-03" },
+  isms: { "1867": "2023-05", "2302": "2024-03", "2762": "2024-08" }
+};
+const TREND_CATALOG = { general: 8, itsms: 12, qms: 20, mgmt: 8, isms: 17 };
+const TREND_OUTLINE = {
+  general: { no: "CCAA-TR-101-02:2025", edition: "第 2 版", published: "2025-03-04", effective: "2025-06-01" },
+  itsms: { no: "CCAA-TR-111-02:2025", edition: "第 2 版", published: "2025-03-04", effective: "2025-06-01" },
+  qms: { no: "CCAA-TR-105-02:2025", edition: "第 2 版", published: "2025-03-04", effective: "2025-06-01" },
+  mgmt: { no: "CCAA-TR-102-02:2025", edition: "第 2 版", published: "2025-03-04", effective: "2025-06-01" },
+  isms: { no: "CCAA-TR-110-02:2026", edition: "第 2 版第 1 次修订", published: "2026-03-05", effective: "2026-03-06" }
+};
+const TREND_STATS = {
+  general: { samples: 30, pages: 3, themes: 23, repeated: 5, multiPage: 3 },
+  itsms: { samples: 40, pages: 4, themes: 32, repeated: 7, multiPage: 6 },
+  qms: { samples: 30, pages: 3, themes: 24, repeated: 6, multiPage: 6 },
+  mgmt: { samples: 30, pages: 3, themes: 21, repeated: 8, multiPage: 5 },
+  isms: { samples: 30, pages: 3, themes: 23, repeated: 6, multiPage: 4 }
+};
+const TREND_YEARS = {
+  "general@2024": { samples: 10, pages: 1, themes: 9, repeated: 1, multiPage: 0 },
+  "general@2023": { samples: 20, pages: 2, themes: 17, repeated: 3, multiPage: 2 },
+  "itsms@2025": { samples: 10, pages: 1, themes: 10, repeated: 0, multiPage: 0 },
+  "itsms@2024": { samples: 20, pages: 2, themes: 18, repeated: 2, multiPage: 1 },
+  "qms@2024": { samples: 10, pages: 1, themes: 10, repeated: 0, multiPage: 0 },
+  "qms@2023": { samples: 20, pages: 2, themes: 17, repeated: 3, multiPage: 3 },
+  "mgmt@2024": { samples: 10, pages: 1, themes: 9, repeated: 1, multiPage: 0 },
+  "isms@2024": { samples: 20, pages: 2, themes: 16, repeated: 4, multiPage: 3 }
+};
+
+/** 独立实现一遍筛选口径，用于核对数据与页面期望 */
+function trendAgg(sid, year) {
+  const s = CCAA.TRENDS.subjects[sid];
+  const pages = s.pages
+    .filter(function (p) { return !year || p.date.slice(0, 4) === year; })
+    .sort(function (a, b) { return (a.date < b.date ? 1 : a.date > b.date ? -1 : 0); });
+  const byTheme = {};
+  let samples = 0;
+  pages.forEach(function (p) {
+    p.seq.forEach(function (ti, si) {
+      samples += 1;
+      byTheme[ti] = byTheme[ti] || { hits: [], pages: {} };
+      byTheme[ti].hits.push(p.id + "#" + (si + 1));
+      byTheme[ti].pages[p.id] = true;
+    });
+  });
+  const rows = Object.keys(byTheme).map(function (k) { return { idx: Number(k), count: byTheme[k].hits.length, pageIds: Object.keys(byTheme[k].pages), hits: byTheme[k].hits }; });
+  rows.sort(function (a, b) { return b.count - a.count || b.pageIds.length - a.pageIds.length || a.idx - b.idx; });
+  const repeatedRows = rows.filter(function (r) { return r.count >= 2; });
+  return {
+    samples: samples,
+    pageCount: pages.length,
+    pageIds: pages.map(function (p) { return p.id; }),
+    themeCount: rows.length,
+    repeated: repeatedRows.length,
+    multiPage: repeatedRows.filter(function (r) { return r.pageIds.length >= 2; }).length,
+    rows: rows,
+    repeatedRows: repeatedRows
+  };
+}
+
+s17.test("证据范围与结构：五科 16 页 × 10 题，每题只存主题与预览序号，不含第三方原文", function () {
+  const T = CCAA.TRENDS;
+  assert.ok(T && T.subjects && T.catalog, "CCAA.TRENDS 应已加载");
+  assert.equal(T.updated, "2026-12-21");
+  assert.equal(T.previewPerPage, 10);
+  assert.equal(T.examUrlBase, "https://www.ccaaiso.cn/exam/");
+  let pagesTotal = 0, seqTotal = 0, themeTotal = 0;
+  SUBJECT_IDS.forEach(function (sid) {
+    const s = T.subjects[sid];
+    assert.ok(s && Array.isArray(s.pages) && Array.isArray(s.themes) && s.outline && Array.isArray(s.variants), sid + " 数据结构完整");
+    const expect = TREND_PAGES[sid];
+    assert.equal(s.pages.length, Object.keys(expect).length, sid + " 已分析资料页数");
+    assert.deepEqual(clone(s.pages.map(function (p) { return p.id; }).sort()), clone(Object.keys(expect).sort()), sid + " 已分析页编号");
+    s.pages.forEach(function (p) {
+      assert.deepEqual(clone(Object.keys(p).sort()), ["date", "id", "seq"], p.id + " 页面条目只含编号、日期与预览题序");
+      assert.equal(p.date, expect[p.id], p.id + " 页面标题标注日期");
+      assert.ok(/^\d{4}-\d{2}$/.test(p.date), p.id + " 日期格式");
+      assert.equal(p.seq.length, 10, p.id + " 每页 10 条预览题序");
+      p.seq.forEach(function (ti) {
+        assert.ok(typeof ti === "number" && Number.isInteger(ti) && ti >= 0 && ti < s.themes.length, p.id + " 题序主题下标合法");
+      });
+      pagesTotal += 1;
+      seqTotal += p.seq.length;
+    });
+    const themeIds = s.themes.map(function (t) { return t.id; });
+    assert.equal(new Set(themeIds).size, themeIds.length, sid + " 主题编号唯一");
+    const chIds = CCAA.SUBJECT_MAP[sid].chapters.map(function (c) { return c.id; });
+    s.themes.forEach(function (t) {
+      assert.deepEqual(clone(Object.keys(t).sort()), ["chapter", "id", "name", "qs"], t.id + " 主题只存编号、名称、章节与相关章节原创练习 id");
+      assert.ok(t.name.length >= 3 && t.name.length <= 30, t.id + " 主题名长度合理");
+      assert.ok(chIds.indexOf(t.chapter) !== -1, t.id + " 对应章节应存在于本站讲义");
+      assert.ok(Array.isArray(t.qs) && t.qs.length === 2, t.id + " 应有 2 个相关章节原创练习 id");
+      assert.equal(new Set(t.qs).size, 2, t.id + " 相关章节原创练习 id 不重复");
+      t.qs.forEach(function (qid) {
+        const q = CCAA.BANK[sid].questions.filter(function (x) { return x.id === qid; })[0];
+        assert.ok(q, t.id + " 相关章节原创练习 id 应存在于题库：" + qid);
+        assert.equal(q.subject, sid, qid + " 归属科目一致");
+        assert.equal(E.isObjective(q), true, qid + " 应为客观题，可进入 mode=ids 练习");
+      });
+      themeTotal += 1;
+    });
+  });
+  assert.equal(pagesTotal, 16, "共 16 个已分析资料页");
+  assert.equal(seqTotal, 160, "共 160 条预览题序");
+  assert.equal(themeTotal, 123, "五科合计识别出 123 个主题");
+  // 不保存第三方原文：无 HTML 标签、无第三方页面类名与站点特征词
+  const raw = readText("data/trends.js");
+  assert.ok(raw.indexOf("<") === -1, "数据文件不得出现 HTML 标签");
+  ["itemli", "siti", "tmh", "同创云课堂", "MicrosoftInternetExplorer", "答案解析", "参考答案", "正确答案", "itemli", "style="].forEach(function (w) {
+    assert.ok(raw.indexOf(w) === -1, "数据文件不得出现第三方页面标记：" + w);
+  });
+  ["work/", ".txt", "sy1", "sy2", "sy3", "sy4", "sy5"].forEach(function (w) {
+    assert.ok(raw.indexOf(w) === -1, "数据文件不得出现本地资料路径：" + w);
+  });
+  assert.ok(raw.indexOf("http://") === -1, "数据文件不出现明文 http 外链");
+  assert.ok(raw.length < 60000, "数据体量应只含主题、题序、大纲与原创变式");
+  assert.ok(/只保存|不保存/.test(raw) && /不保存任何第三方题干/.test(raw), "文件头注明不保存第三方题干、选项、答案或页面 HTML");
+});
+
+s17.test("统计口径：样本条目、覆盖资料页数、主题数与重复主题（含跨页）均与数据一致", function () {
+  SUBJECT_IDS.forEach(function (sid) {
+    const exp = TREND_STATS[sid];
+    const a = trendAgg(sid, "");
+    assert.equal(a.samples, exp.samples, sid + " 样本条目");
+    assert.equal(a.pageCount, exp.pages, sid + " 覆盖资料页数");
+    assert.equal(a.themeCount, exp.themes, sid + " 识别主题数");
+    assert.equal(a.repeated, exp.repeated, sid + " 重复出现主题数（出现 ≥2 次）");
+    assert.equal(a.multiPage, exp.multiPage, sid + " 跨页重复主题数");
+    assert.equal(a.pageCount, Object.keys(TREND_PAGES[sid]).length, sid + " 全部年份时覆盖页 = 已分析页");
+    assert.equal(a.samples, a.pageCount * 10, sid + " 样本条目 = 覆盖页 × 10");
+    assert.equal(a.rows.length, a.themeCount);
+    assert.equal(a.rows.reduce(function (n, r) { return n + r.count; }, 0), a.samples, sid + " 各主题次数之和 = 样本条目");
+    a.repeatedRows.forEach(function (r) { assert.ok(r.count >= 2, sid + " 重复主题次数至少 2"); });
+  });
+  // 年份筛选
+  Object.keys(TREND_YEARS).forEach(function (key) {
+    const p = key.split("@");
+    const a = trendAgg(p[0], p[1]);
+    const exp = TREND_YEARS[key];
+    assert.equal(a.samples, exp.samples, key + " 样本条目");
+    assert.equal(a.pageCount, exp.pages, key + " 覆盖页数");
+    assert.equal(a.themeCount, exp.themes, key + " 主题数");
+    assert.equal(a.repeated, exp.repeated, key + " 重复主题数");
+    assert.equal(a.multiPage, exp.multiPage, key + " 跨页重复主题数");
+    assert.ok(a.pageIds.every(function (id) { return TREND_PAGES[p[0]][id].slice(0, 4) === p[1]; }), key + " 只含该年份的页");
+  });
+  // 具体重复：通用基础功能法·确定跨 3 页各 1 题
+  const gen = CCAA.TRENDS.subjects.general;
+  const faIdx = gen.themes.map(function (t) { return t.id; }).indexOf("gen-fa-detect");
+  assert.ok(faIdx !== -1);
+  const hits = [];
+  gen.pages.forEach(function (p) { p.seq.forEach(function (ti, si) { if (ti === faIdx) hits.push(p.id + "#" + (si + 1)); }); });
+  assert.deepEqual(clone(hits), ["2755#1", "1950#7", "1491#1"], "功能法·确定在 2755 / 1950 / 1491 各命中 1 题");
+  // 同页重复计入出现次数、但不增加覆盖页数：IT 服务配置管理在 2358 页命中第 2、7 题
+  const its = CCAA.TRENDS.subjects.itsms;
+  const cfgIdx = its.themes.map(function (t) { return t.id; }).indexOf("its-config-item");
+  const cfg = trendAgg("itsms", "").rows.filter(function (r) { return r.idx === cfgIdx; })[0];
+  assert.equal(cfg.count, 2, "配置管理出现 2 次");
+  assert.equal(cfg.pageIds.length, 1, "配置管理只覆盖 1 页");
+  assert.deepEqual(clone(cfg.hits), ["2358#2", "2358#7"], "配置管理命中 2358 页第 2、7 题");
+  // 管认基础高层结构术语 3 页均有
+  const mg = trendAgg("mgmt", "");
+  const top = mg.rows[0];
+  assert.equal(CCAA.TRENDS.subjects.mgmt.themes[top.idx].id, "mgmt-hls-terms");
+  assert.equal(top.count, 3);
+  assert.equal(top.pageIds.length, 3);
+});
+
+s17.test("目录 65 条：已分析 16 条参与统计，未分析 49 条只列外链不参与统计", function () {
+  const T = CCAA.TRENDS;
+  let total = 0, analyzed = 0;
+  const allIds = new Set();
+  SUBJECT_IDS.forEach(function (sid) {
+    const list = T.catalog[sid];
+    assert.ok(Array.isArray(list), sid + " 目录存在");
+    assert.equal(list.length, TREND_CATALOG[sid], sid + " 目录条数");
+    list.forEach(function (c) {
+      assert.deepEqual(clone(Object.keys(c).sort()), ["analyzed", "id", "label"], "目录只存编号、标签、是否已分析（外链由编号拼出）");
+      assert.ok(/^\d+$/.test(c.id), "目录编号为数字：" + c.id);
+      assert.ok(!allIds.has(c.id), "目录编号跨科唯一：" + c.id);
+      allIds.add(c.id);
+      assert.ok(c.label.length >= 4 && c.label.length <= 40, c.id + " 标签完整");
+      const hasPage = T.subjects[sid].pages.some(function (p) { return p.id === c.id; });
+      assert.equal(c.analyzed, hasPage, sid + " " + c.id + " analyzed 应与是否已逐页分析一致");
+      total += 1;
+      if (c.analyzed) analyzed += 1;
+    });
+    assert.equal(list.filter(function (c) { return c.analyzed; }).length, T.subjects[sid].pages.length, sid + " 已分析目录数 = 已分析页数");
+  });
+  assert.equal(total, 65, "五科目录合计 65 条");
+  assert.equal(analyzed, 16, "已分析 16 条");
+  assert.equal(total - analyzed, 49, "未分析 49 条");
+  const caseItem = T.catalog.mgmt.filter(function (c) { return c.id === "1968"; })[0];
+  assert.ok(caseItem && caseItem.analyzed === false && /案例分析/.test(caseItem.label), "1968 案例分析条目不参与统计");
+  // 16 个已分析编号与需求指定的一致
+  const analyzedIds = [];
+  SUBJECT_IDS.forEach(function (sid) { T.subjects[sid].pages.forEach(function (p) { analyzedIds.push(p.id); }); });
+  assert.deepEqual(clone(analyzedIds.slice().sort()), clone(["1491", "1950", "2755", "2554", "2358", "2761", "3770", "1617", "1952", "2274", "1625", "1951", "2271", "1867", "2302", "2762"].sort()), "已分析页编号与指定的 16 个一致");
+});
+
+s17.test("大纲提醒：编号、版次、发布 / 实施日期与旧题注意事项，大纲原文外链协会考试大纲页", function () {
+  const T = CCAA.TRENDS;
+  assert.equal(T.outlineUrl, "https://www.ccaa.org.cn/#/ksdg", "大纲原文外链指向中国认证认可协会考试大纲页");
+  SUBJECT_IDS.forEach(function (sid) {
+    const o = T.subjects[sid].outline;
+    const exp = TREND_OUTLINE[sid];
+    assert.equal(o.no, exp.no, sid + " 大纲编号");
+    assert.equal(o.edition, exp.edition, sid + " 版次");
+    assert.equal(o.published, exp.published, sid + " 发布日期");
+    assert.equal(o.effective, exp.effective, sid + " 实施日期");
+    assert.deepEqual(clone(Object.keys(o).sort()), ["edition", "effective", "no", "notes", "published"], sid + " 大纲元数据不含本地路径字段");
+    assert.ok(Array.isArray(o.notes) && o.notes.length >= 4, sid + " 旧题注意事项至少 4 条");
+    const notes = o.notes.join(" ");
+    assert.ok(/实施/.test(notes) && /旧/.test(notes), sid + " 提醒旧页早于实施日与旧题风险");
+    assert.ok(notes.length >= 120, sid + " 注意事项有实质内容");
+    // 已分析页与实施日的关系：除 IT 服务 3770（2025-10）外，其余页面都早于现行大纲实施日
+    const subj = T.subjects[sid];
+    subj.pages.forEach(function (p) {
+      if (sid === "itsms" && p.id === "3770") {
+        assert.ok(p.date > exp.effective, "3770 标注 2025-10，晚于 IT 服务大纲 2025-06-01 实施日");
+      } else {
+        assert.ok(p.date < exp.effective, sid + " " + p.id + " 应早于现行大纲实施日 " + exp.effective);
+      }
+    });
+  });
+  assert.equal(T.subjects.isms.outline.effective, "2026-03-06", "信息安全大纲为 2026-03-06 实施的第 2 版第 1 次修订");
+  assert.ok(/旧标准题目/.test(T.subjects.itsms.outline.notes.join(" ")) && /2761/.test(T.subjects.itsms.outline.notes.join(" ")), "IT 服务提醒 2761 页自标旧标准题目");
+  assert.ok(/老标准题目/.test(T.subjects.isms.outline.notes.join(" ")) && /2762/.test(T.subjects.isms.outline.notes.join(" ")), "信息安全提醒 1867 自标老标准题目、2762 不能确定为单场原卷");
+  assert.equal(T.outlineCommon.length, 3, "五科共通考试规则 3 条");
+  const common = T.outlineCommon.join(" ");
+  ["闭卷", "2 小时", "100 分", "70 分", "每年", "2 次", "40 天", "45 天", "现行有效"].forEach(function (w) {
+    assert.ok(common.indexOf(w) !== -1, "共通规则应包含：" + w);
+  });
+  // 声明文案
+  assert.equal(T.notices.length, 6, "口径声明 6 条");
+  const notices = T.notices.join(" ");
+  ["第三方", "未核实", "前 10 题", "预览", "不等于官方考频", "不做押题", "不参与统计", "不是第三方原题", "不保存第三方题干"].forEach(function (w) {
+    assert.ok(notices.indexOf(w) !== -1, "声明应包含：" + w);
+  });
+});
+
+s17.test("原创变式：每科至少 2 道，字段完整、对应重复考点、有解析，且与题库不同、不改原库", function () {
+  const T = CCAA.TRENDS;
+  const allVariantIds = new Set();
+  let total = 0;
+  const bankTotalBefore = SUBJECT_IDS.reduce(function (n, sid) { return n + CCAA.BANK[sid].questions.length; }, 0);
+  assert.equal(bankTotalBefore, 1518, "题库仍为 1518 题（未被改动）");
+  SUBJECT_IDS.forEach(function (sid) {
+    const s = T.subjects[sid];
+    assert.ok(s.variants.length >= 2, sid + " 至少 2 道原创变式");
+    const bankStems = new Set(CCAA.BANK[sid].questions.map(function (q) { return q.stem; }));
+    const bankIds = new Set(CCAA.BANK[sid].questions.map(function (q) { return q.id; }));
+    const agg = trendAgg(sid, "");
+    const rep = {};
+    agg.repeatedRows.forEach(function (r) { rep[s.themes[r.idx].id] = r; });
+    const usedThemes = [];
+    s.variants.forEach(function (v) {
+      assert.deepEqual(clone(Object.keys(v).sort()), ["answer", "chapter", "explain", "id", "options", "stem", "theme", "type"], v.id + " 字段恰为题干/选项/答案/解析/主题/章节/类型/编号");
+      assert.ok(/^tv-[a-z]{3}-[12]$/.test(v.id), "变式编号规则：" + v.id);
+      assert.ok(!allVariantIds.has(v.id), "变式编号全局唯一：" + v.id);
+      allVariantIds.add(v.id);
+      assert.ok(!bankIds.has(v.id), v.id + " 不得与题库 id 冲突");
+      assert.ok(!bankStems.has(v.stem), v.id + " 题干不得与题库重复");
+      const th = s.themes.filter(function (t) { return t.id === v.theme; })[0];
+      assert.ok(th, v.id + " 对应主题应存在");
+      assert.equal(v.chapter, th.chapter, v.id + " 章节与主题一致");
+      assert.ok(rep[v.theme], v.id + " 应对应本科样本中重复出现的考点：" + v.theme);
+      usedThemes.push(v.theme);
+      assert.ok(v.type === "single" || v.type === "multi", v.id + " 题型为单选或多选");
+      assert.ok(v.stem.length >= 12, v.id + " 题干完整");
+      assert.equal(v.options.length, 4, v.id + " 应有 4 个选项");
+      assert.equal(new Set(v.options).size, 4, v.id + " 选项互不相同");
+      v.options.forEach(function (o) { assert.ok(o.length >= 6, v.id + " 选项有实质内容"); });
+      assert.ok(Array.isArray(v.answer) && v.answer.length >= 1, v.id + " 有答案");
+      v.answer.forEach(function (i) { assert.ok(Number.isInteger(i) && i >= 0 && i < 4, v.id + " 答案下标合法"); });
+      assert.equal(new Set(v.answer).size, v.answer.length, v.id + " 答案下标不重复");
+      if (v.type === "single") assert.equal(v.answer.length, 1, v.id + " 单选只有一个答案");
+      else assert.ok(v.answer.length >= 2 && v.answer.length <= 3, v.id + " 多选有 2–3 个正确项");
+      assert.ok(v.explain.length >= 40, v.id + " 解析完整");
+      assert.ok(/[。；]/.test(v.explain), v.id + " 解析为完整句子");
+      total += 1;
+    });
+    assert.equal(new Set(usedThemes).size, s.variants.length, sid + " 变式覆盖不同主题");
+  });
+  assert.equal(total, 10, "五科合计 10 道原创变式");
+});
+
+s17.test("页面接入与安全：路由、脚本顺序、首页 / 练习页入口、样式响应式、不读写存储", function () {
+  const html = readText("index.html");
+  const scripts = [];
+  const re = /<script src="([^"]+)"/g;
+  let m;
+  while ((m = re.exec(html))) scripts.push(m[1]);
+  const at = function (f) { return scripts.indexOf(f); };
+  assert.ok(at("data/trends.js") > at("data/cases.js") && at("data/trends.js") < at("assets/js/ui.js"), "data/trends.js 在数据层最后、逻辑层之前加载");
+  assert.ok(at("assets/js/view-trends.js") > at("assets/js/view-weak.js") && at("assets/js/view-trends.js") < at("assets/js/view-data.js"), "view-trends.js 在视图层、view-data.js 之前加载");
+  assert.ok(html.indexOf('href="#/trends"') !== -1, "页脚含 #/trends 链接");
+  // s8 的 dispatch 断言已覆盖 #/trends 路由
+  const view = readText("assets/js/view-trends.js");
+  assert.ok(/CCAA\.views\.trends\s*=/.test(view), "注册 CCAA.views.trends");
+  assert.ok(!/\.innerHTML\s*=/.test(view), "view-trends 不得写 innerHTML");
+  assert.ok(!/insertAdjacentHTML|outerHTML\s*=|document\.write\s*\(/.test(view), "view-trends 不得使用 HTML 注入 API");
+  assert.ok(!/localStorage|CCAA\.store|CCAA\.services|services\./.test(view), "考情页不读写 localStorage / store / services");
+  assert.ok(/mode:\s*"ids"/.test(view), "重复考点练习走 mode=ids");
+  assert.ok(/noopener noreferrer/.test(view), "第三方外链带 noopener noreferrer");
+  assert.ok(/target:\s*"_blank"/.test(view), "第三方外链新窗口打开");
+  assert.ok(/T\.outlineUrl/.test(view) && /https:\/\/www\.ccaa\.org\.cn\/#\/ksdg/.test(view), "大纲原文链接指向协会考试大纲页（含默认地址）");
+  assert.ok(/中国认证认可协会 · 考试大纲/.test(view), "大纲外链文案标明中国认证认可协会 · 考试大纲");
+  assert.ok(/相关章节原创练习/.test(view) && !/精选原创题/.test(view), "关联练习标作相关章节原创练习，不再称精选原创题");
+  assert.ok(/dateText\(pg\.date\) \+ " · 第 "/.test(view), "来源题序显示年月 + 第 N 题，而非「资料页号」");
+  assert.ok(/资料编号/.test(view), "来源页侧标以资料编号展示，不冒充页码");
+  assert.ok(!/work\//.test(view) && !/\.txt/.test(view) && !/页 · 第/.test(view), "考情页不出现本地路径、.txt 或「页 · 第 N 题」写法");
+  assert.ok(/不再|不用于预测|不构成预测|不预测/.test(view) && /不押题/.test(view), "页面文案声明不预测、不押题");
+  // 首页与练习页入口
+  const home = readText("assets/js/view-home.js");
+  assert.ok(/href:\s*"#\/trends"/.test(home), "首页快捷入口含 #/trends");
+  const practice = readText("assets/js/view-practice.js");
+  assert.ok(/id:\s*"trends-card"/.test(practice) && /href:\s*"#\/trends"/.test(practice), "专项练习页提供 #/trends 入口");
+  const app = readText("assets/js/app.js");
+  assert.ok(/case "trends":\s*return \{ view: "trends", nav: "", title: "历年考情分析" \};/.test(app), "app.js dispatch 注册 trends 路由且不占顶部导航");
+  // 样式与响应式
+  const css = readText("assets/css/style.css");
+  [".trends-page", ".trend-legend", ".trend-filters", ".trend-stats", ".trend-theme", ".trend-src", ".trend-seq-list", ".trend-outline", ".trend-outline-link", ".trend-variant", ".trend-opt", ".trend-vresult", ".trend-catalog", ".trend-notices", ".quick-trends-card"].forEach(function (sel) {
+    assert.ok(css.indexOf(sel) !== -1, "style.css 缺少样式 " + sel);
+  });
+  assert.ok(/@media \(max-width: 960px\)[\s\S]*\.trend-themes[\s\S]*grid-template-columns:\s*1fr/.test(css), "960 以下重复考点与变式卡单列");
+  assert.ok(/@media \(max-width: 720px\)[\s\S]*\.trend-seq-list\s*\{\s*grid-template-columns:\s*1fr/.test(css), "720 以下来源题序单列");
+  assert.ok(/@media \(max-width: 400px\)[\s\S]*\.trend-opt/.test(css), "400 以下变式选项收紧");
+  // ui.js 新增 trending 图标
+  assert.ok(/trending:\s*'/.test(readText("assets/js/ui.js")), "ui.js 提供 trending 图标");
+});
+
+
 /* ───────────────────────── 执行 ───────────────────────── */
 
-const results = [s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16].map(function (s) { return s.run(); });
+const results = [s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17].map(function (s) { return s.run(); });
 const ok = finish(results);
 console.log("测试脚本：" + path.relative(process.cwd(), path.join(ROOT, "tests/run-tests.mjs")) + "（node tests/run-tests.mjs 可重复运行）");
 if (!ok) process.exitCode = 1;

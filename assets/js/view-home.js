@@ -304,6 +304,7 @@
       { href: "#/wrong", icon: "notebook", title: "错题本", text: wrongN ? "错题 " + wrongN + " 题 · 答对移出" : "暂无错题 · 保持手感" },
       { href: wrongN ? "#/practice/run?mode=drill" : "#/wrong", icon: "refresh", title: "错题复刷", text: wrongN ? "连对 " + drillN + " 次移出 · 现有 " + wrongN + " 题" : "先攒几道错题再复刷" },
       { href: "#/weak", icon: "search", title: "薄弱分析", text: "按章节看真实正确率、样本量与错题" },
+      { href: "#/trends", icon: "trending", title: "历年考情", text: "第三方预览页重复考点 · 附来源与题序" },
       { href: "#/practice", icon: "target", title: "常考题型", text: "按本站作答与答错热度排序" },
       { href: "#/data", icon: "download", title: "数据备份", text: "导出 / 导入本机学习记录" }
     ];

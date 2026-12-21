@@ -106,6 +106,7 @@
         return { view: "examHome", nav: "exam", title: "模拟考试" };
       case "wrong": return { view: "wrong", nav: "wrong", title: "错题本" };
       case "weak": return { view: "weak", nav: "", title: "薄弱分析" };
+      case "trends": return { view: "trends", nav: "", title: "历年考情分析" };
       case "history": return { view: "history", nav: "exam", title: "考试记录" };
       case "data": return { view: "data", nav: "", title: "数据备份与恢复" };
       default: return { view: "notFound", nav: "", title: "页面不存在" };

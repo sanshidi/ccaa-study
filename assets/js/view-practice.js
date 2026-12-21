@@ -242,6 +242,16 @@
         : h("span", { class: "quick-empty", text: "暂无作答记录" })
     ));
 
+    // 历年考情分析入口：第三方公开预览页的重复考点统计（只读，不参与本页抽题）
+    frag.appendChild(h("div", { class: "quick-card card quick-trends-card", id: "trends-card" },
+      h("span", { class: "quick-icon quick-indigo" }, icon("trending", 22)),
+      h("div", { class: "quick-main" },
+        h("h2", { class: "quick-title", text: "历年考情分析" }),
+        h("p", { class: "quick-text", text: "按科目与年份查看第三方公开预览页里重复出现的考点，附来源页题序、对应讲义与本站原创变式随堂卡；只数预览样本，不代表官方考频，不做押题。" })
+      ),
+      h("a", { class: "btn btn-soft btn-sm", href: "#/trends", id: "quick-trends" }, icon("trending", 16), h("span", { text: "查看考情分析" }))
+    ));
+
     refresh();
     frag.appendChild(host);
     return { el: frag };
