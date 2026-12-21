@@ -57,6 +57,9 @@ const CONFIG = meta.CONFIG;
 if (!CONFIG || CONFIG.passScore !== 70 || CONFIG.recommendScore !== 80 || CONFIG.examMinutes !== 120 || CONFIG.totalWeeks !== 16) {
   err(null, "data/subjects.js", "CCAA.CONFIG 基本参数异常（passScore 70 / recommendScore 80 / examMinutes 120 / totalWeeks 16）");
 }
+if (!CONFIG || CONFIG.weakMinSample !== 8 || CONFIG.weakAccuracy !== 60 || CONFIG.weakWatch !== 80 || CONFIG.fixedPapersPerSubject !== 5) {
+  err(null, "data/subjects.js", "CCAA.CONFIG 薄弱分析/固定卷参数异常（weakMinSample 8 / weakAccuracy 60 / weakWatch 80 / fixedPapersPerSubject 5）");
+}
 if (!Array.isArray(meta.SUBJECTS) || meta.SUBJECTS.length !== 5) {
   err(null, "data/subjects.js", "应有 5 个科目");
 }
@@ -224,14 +227,18 @@ function validateBank(subject, globalIds, globalStems) {
   if (bank.subject !== subject.id) err(subject.id, file, "bank.subject 应为 " + subject.id);
   const questions = bank.questions;
   if (!Array.isArray(questions)) { err(subject.id, file, "questions 应为数组"); return; }
-  if (!Array.isArray(bank.paper)) { err(subject.id, file, "paper 应为题号数组"); return; }
+  const papers = bank.papers;
+  if (!Array.isArray(papers) || !papers.length) { err(subject.id, file, "bank.papers 应为固定卷数组（每科 5 套）"); return; }
+  const PAPER_COUNT = CONFIG.fixedPapersPerSubject || 5;
+  if (papers.length !== PAPER_COUNT) err(subject.id, file, "bank.papers 应有 " + PAPER_COUNT + " 套固定卷，实际 " + papers.length);
 
   const chapterIds = new Set(subject.chapters.map((c) => c.id));
+  const chapterPos = new Map(subject.chapters.map((c, i) => [c.id, i]));
   const byId = new Map();
   const byType = {};
   TYPE_ORDER.forEach((t) => (byType[t] = []));
   const chapterCount = {};
-  subject.chapters.forEach((c) => (chapterCount[c.id] = { total: 0, paper: 0 }));
+  subject.chapters.forEach((c) => (chapterCount[c.id] = { total: 0, papers: [] }));
   const stems = new Map();
   const optsTexts = new Map();
 
@@ -345,63 +352,113 @@ function validateBank(subject, globalIds, globalStems) {
     if (got !== want) err(subject.id, "题量", t + " 应为 " + want + " 题，实际 " + got);
   }
   if (questions.length !== subject.bank.total) err(subject.id, "题量", "总题数应为 " + subject.bank.total + "，实际 " + questions.length);
+  const metaSum = TYPE_ORDER.reduce((a, t) => a + (subject.bank[t] || 0), 0);
+  if (metaSum !== subject.bank.total) err(subject.id, "题量", "元数据分题型之和 " + metaSum + " ≠ total " + subject.bank.total);
 
-  /* 完整卷 */
-  const paperIds = bank.paper;
-  const paperSet = new Set();
-  let lastOrder = -1;
-  for (const id of paperIds) {
-    if (paperSet.has(id)) err(subject.id, "paper", "题号重复：" + id);
-    paperSet.add(id);
-    const q = byId.get(id);
-    if (!q) { err(subject.id, "paper", "题号不存在：" + id); continue; }
-    const oi = TYPE_ORDER.indexOf(q.type);
-    if (oi < lastOrder) err(subject.id, "paper", "题号应按 单选→多选→判断→问答→案例→综合 排列（" + id + " 顺序不符）");
-    lastOrder = Math.max(lastOrder, oi);
+  /* 解析不得模板化复用（本科目归一化去重） */
+  const explSeen = new Map();
+  for (const q of questions) {
+    if (typeof q.explanation !== "string") continue;
+    const ne = norm(q.explanation);
+    if (explSeen.has(ne)) err(subject.id, q.id, "解析与 " + explSeen.get(ne) + " 完全相同（解析不得模板化复用）");
+    else explSeen.set(ne, q.id);
   }
-  const paperByType = {};
-  TYPE_ORDER.forEach((t) => (paperByType[t] = []));
-  for (const id of paperSet) {
-    const q = byId.get(id);
-    if (q) paperByType[q.type].push(q);
+
+  /* 固定卷：5 套 × 整卷蓝图，卷内顺序、卷间去重、每卷每章 ≥ 2 */
+  const inAnyPaper = new Set();
+  const paperReports = [];
+  papers.forEach((p, pi) => {
+    const wantNo = pi + 1;
+    const tp = "固定卷 " + wantNo;
+    if (!p || typeof p !== "object") { err(subject.id, tp, "不是对象"); return; }
+    if (p.no !== wantNo) err(subject.id, tp, "no 应为 " + wantNo + "，实际 " + p.no);
+    if (p.id !== subject.id + "-p" + wantNo) err(subject.id, tp, "id 应为 " + subject.id + "-p" + wantNo + "，实际 " + p.id);
+    if (p.title !== "固定卷 " + wantNo) err(subject.id, tp, "title 应为「固定卷 " + wantNo + "」");
+    if (!Array.isArray(p.questions)) { err(subject.id, tp, "questions 应为题号数组"); return; }
+    const local = new Set();
+    let lastOrder = -1;
+    let lastCh = -1;
+    const counts = {};
+    TYPE_ORDER.forEach((t) => (counts[t] = []));
+    for (const id of p.questions) {
+      if (local.has(id)) err(subject.id, tp, "卷内题号重复：" + id);
+      local.add(id);
+      if (inAnyPaper.has(id)) err(subject.id, tp, "题目与其他固定卷重复：" + id);
+      inAnyPaper.add(id);
+      const q = byId.get(id);
+      if (!q) { err(subject.id, tp, "题号不存在：" + id); continue; }
+      const oi = TYPE_ORDER.indexOf(q.type);
+      if (oi < lastOrder) err(subject.id, tp, "题号应按 单选→多选→判断→问答→案例→综合 排列（" + id + " 顺序不符）");
+      if (oi > lastOrder) { lastOrder = oi; lastCh = -1; }
+      const ci = chapterPos.has(q.chapter) ? chapterPos.get(q.chapter) : -1;
+      if (ci < lastCh) err(subject.id, tp, "同一题型内应按章节顺序排列（" + id + " 顺序不符）");
+      lastCh = Math.max(lastCh, ci);
+      counts[q.type].push(q);
+    }
+    let score = 0;
+    let count = 0;
+    for (const b of subject.blueprint) {
+      const got = counts[b.type].length;
+      if (got !== b.count) err(subject.id, tp, b.type + " 应为 " + b.count + " 题，实际 " + got);
+      score += got * b.score;
+      count += got;
+    }
+    for (const t of TYPE_ORDER) {
+      if (!subject.blueprint.some((b) => b.type === t) && counts[t].length > 0) err(subject.id, tp, "蓝图不含 " + t + "，但本卷出现了该类题");
+    }
+    if (score !== 100) err(subject.id, tp, "卷面分值合计 " + score + " ≠ 100");
+    if (count !== subject.totalQuestions) err(subject.id, tp, "卷面题数 " + count + " ≠ " + subject.totalQuestions);
+    const perCh = {};
+    subject.chapters.forEach((c) => (perCh[c.id] = 0));
+    for (const id of local) {
+      const q = byId.get(id);
+      if (q && perCh[q.chapter] !== undefined) perCh[q.chapter] += 1;
+    }
+    for (const c of subject.chapters) {
+      chapterCount[c.id].papers[pi] = perCh[c.id];
+      if (perCh[c.id] < 2) err(subject.id, tp, "章节 " + c.id + " 仅 " + perCh[c.id] + " 题（每卷每章至少 2 题）");
+    }
+    paperReports.push({ no: wantNo, count: count, score: score, len: p.questions.length });
+  });
+
+  /* 兼容字段 bank.paper 应等于固定卷 1 */
+  if (!Array.isArray(bank.paper)) err(subject.id, "bank.paper", "缺少兼容字段 paper（应等于固定卷 1 的题号）");
+  else if (papers[0] && Array.isArray(papers[0].questions) && bank.paper.join(",") !== papers[0].questions.join(",")) {
+    err(subject.id, "bank.paper", "兼容字段 paper 与固定卷 1 的题号不一致");
   }
-  let paperScore = 0;
-  let paperCount = 0;
-  for (const b of subject.blueprint) {
-    const got = paperByType[b.type].length;
-    if (got !== b.count) err(subject.id, "整卷", b.type + " 应为 " + b.count + " 题，实际 " + got);
-    paperScore += got * b.score;
-    paperCount += got;
-  }
-  for (const t of TYPE_ORDER) if (!subject.blueprint.some((b) => b.type === t) && paperByType[t].length > 0) {
-    err(subject.id, "整卷", "蓝图不含 " + t + "，但 paper 出现了该类题");
-  }
-  if (paperScore !== 100) err(subject.id, "整卷", "整卷分值合计 " + paperScore + " ≠ 100");
-  if (paperCount !== subject.totalQuestions) err(subject.id, "整卷", "整卷题数 " + paperCount + " ≠ " + subject.totalQuestions);
-  const extras = questions.length - paperSet.size;
-  const expectExtras = subject.bank.total - subject.totalQuestions;
-  if (extras !== expectExtras) err(subject.id, "整卷", "额外练习题应为 " + expectExtras + " 题（不在 paper 内），实际 " + extras);
-  for (const id of bank.paper) {
-    const q = byId.get(id);
-    if (q && chapterCount[q.chapter]) chapterCount[q.chapter].paper += 1;
-  }
+
+  /* 额外练习题：不属于任何固定卷 */
+  const extras = questions.filter((q) => q && !inAnyPaper.has(q.id)).length;
+  const perPaper = subject.totalQuestions;
+  const expectExtras = questions.length - PAPER_COUNT * perPaper;
+  if (extras !== expectExtras) err(subject.id, "固定卷", "额外练习题应为 " + expectExtras + " 题（不在任何固定卷内），实际 " + extras);
+  if (expectExtras < 0) err(subject.id, "固定卷", "固定卷占用题数 " + (PAPER_COUNT * perPaper) + " 超过题库总量 " + questions.length);
 
   /* 章节覆盖 */
   for (const c of subject.chapters) {
     const cnt = chapterCount[c.id];
-    if (cnt.total < 3) err(subject.id, "章节覆盖", "章节 " + c.id + "（" + c.title + "）题库仅 " + cnt.total + " 题，至少 3 题");
-    if (cnt.paper < 2) err(subject.id, "章节覆盖", "章节 " + c.id + "（" + c.title + "）整卷仅 " + cnt.paper + " 题，至少 2 题");
+    if (cnt.total < 10) err(subject.id, "章节覆盖", "章节 " + c.id + "（" + c.title + "）题库仅 " + cnt.total + " 题，至少 10 题");
+    if (cnt.papers.length !== PAPER_COUNT || cnt.papers.some((n) => !(n >= 2))) {
+      err(subject.id, "章节覆盖", "章节 " + c.id + "（" + c.title + "）每套固定卷至少 2 题，实际五卷 " + cnt.papers.join("/"));
+    }
   }
 
-  /* 答案分布 */
+  /* 答案分布：不得出现位置规律 */
   const singles = byType.single;
   if (singles.length > 0) {
     const dist = { A: 0, B: 0, C: 0, D: 0 };
     for (const q of singles) if (q.answer && dist[q.answer[0]] !== undefined) dist[q.answer[0]] += 1;
     for (const k of Object.keys(dist)) {
       const ratio = dist[k] / singles.length;
-      if (ratio < 0.12 || ratio > 0.38) err(subject.id, "答案分布", "单选题正确项 " + k + " 占比 " + Math.round(ratio * 100) + "%（" + dist[k] + "/" + singles.length + "），应在 12%–38%");
+      if (ratio < 0.2 || ratio > 0.3) err(subject.id, "答案分布", "单选题正确项 " + k + " 占比 " + Math.round(ratio * 100) + "%（" + dist[k] + "/" + singles.length + "），应在 20%–30%");
     }
+    let maxRun = 1, run = 1;
+    for (let i = 1; i < singles.length; i++) {
+      const same = singles[i].answer[0] === singles[i - 1].answer[0] && singles[i].id > singles[i - 1].id;
+      run = same ? run + 1 : 1;
+      maxRun = Math.max(maxRun, run);
+    }
+    if (maxRun > 4) err(subject.id, "答案分布", "单选题正确项出现连续 " + maxRun + " 题相同（新题区），超过 3 连");
   }
   const multis = byType.multi;
   if (multis.length > 0) {
@@ -415,7 +472,7 @@ function validateBank(subject, globalIds, globalStems) {
     }
     if (Object.keys(sizes).length < 2) err(subject.id, "答案分布", "多选题正确项数应有变化（至少两种，如 2 项与 3 项）");
     for (const [pat, n] of Object.entries(patterns)) {
-      if (n / multis.length > 0.4) err(subject.id, "答案分布", "多选答案组合 " + pat + " 占比过高（" + n + "/" + multis.length + "），应 < 40%");
+      if (n / multis.length > 0.35) err(subject.id, "答案分布", "多选答案组合 " + pat + " 占比过高（" + n + "/" + multis.length + "），应 ≤ 35%");
     }
   }
   const judges = byType.judge;
@@ -430,13 +487,57 @@ function validateBank(subject, globalIds, globalStems) {
     subject: subject.id,
     name: subject.name,
     total: questions.length,
-    paper: bank.paper.length,
-    extras,
-    paperScore,
-    byType: TYPE_ORDER.map((t) => ({ type: t, bank: byType[t].length, paper: paperByType[t].length, score: TYPE_SCORE[t] })),
+    paperCount: paperReports.length,
+    paperLen: paperReports.length ? paperReports[0].len : 0,
+    extras: extras,
+    paperScore: paperReports.length ? paperReports[0].score : 0,
+    byType: TYPE_ORDER.map((t) => ({ type: t, bank: byType[t].length, paper: Math.round(byType[t].length / PAPER_COUNT), score: TYPE_SCORE[t] })),
     chapters: chapterCount
   };
   return report;
+}
+
+/* ───────────────────────── 审核案例校验（37 章） ───────────────────────── */
+function validateCases() {
+  const file = "data/cases.js";
+  if (!exists(file)) { err(null, file, "文件不存在（每章前端/研发模拟审核案例）"); return 0; }
+  let cases;
+  try {
+    cases = loadCCAA(["data/subjects.js", file]).CCAA.CASES;
+  } catch (e) {
+    err(null, file, "脚本执行失败：" + e.message);
+    return 0;
+  }
+  if (!cases || typeof cases !== "object") { err(null, file, "未注册 CCAA.CASES"); return 0; }
+  const expected = [];
+  for (const s of meta.SUBJECTS) for (const c of s.chapters) expected.push({ id: c.id, title: c.title, sid: s.id });
+  const FIELDS = ["facts", "evidence", "judgment", "followup"];
+  const LABEL = { facts: "事实", evidence: "证据", judgment: "判断", followup: "追查" };
+  let ok = 0;
+  for (const c of expected) {
+    const cs = cases[c.id];
+    const tag = "案例 " + c.id + "（" + c.title + "）";
+    if (!cs || typeof cs !== "object") { err(c.sid, tag, "缺少该章案例"); continue; }
+    const keys = Object.keys(cs).sort().join(",");
+    if (keys !== ["evidence", "facts", "followup", "judgment", "scene", "title"].sort().join(",")) err(c.sid, tag, "字段应恰为 title/scene/facts/evidence/judgment/followup，实际 " + keys);
+    if (typeof cs.title !== "string" || len(cs.title) < 4) err(c.sid, tag, "title 应 ≥ 4 字");
+    if (typeof cs.scene !== "string" || len(cs.scene) < 20) err(c.sid, tag, "scene 场景应 ≥ 20 字");
+    for (const f of FIELDS) {
+      const arr = cs[f];
+      if (!Array.isArray(arr) || arr.length < 2 || arr.length > 4) { err(c.sid, tag, LABEL[f] + "（" + f + "）应为 2–4 条数组"); continue; }
+      arr.forEach((x, i) => {
+        if (typeof x !== "string" || len(x) < 8) err(c.sid, tag, LABEL[f] + "[" + i + "] 应 ≥ 8 字");
+      });
+    }
+    const blob = JSON.stringify(cs);
+    if (FORBIDDEN_ANY.test(blob)) err(c.sid, tag, "出现禁止词（真题/押题/保过/包过/原题）");
+    if (/<script|javascript:|onerror=/i.test(blob)) err(c.sid, tag, "出现可疑脚本片段");
+    ok += 1;
+  }
+  for (const k of Object.keys(cases)) {
+    if (!expected.some((c) => c.id === k)) err(null, "案例 " + k, "章节不存在（多余案例）");
+  }
+  return ok;
 }
 
 /* ───────────────────────── 主流程 ───────────────────────── */
@@ -450,19 +551,22 @@ for (const s of targets) {
   if (r) reports.push(r);
 }
 if (!only) validateCourse();
+const caseCount = only ? null : validateCases();
 
-console.log("研习室 · 题库校验" + (only ? "（仅 " + only + "）" : "（五科 + 课程）"));
+console.log("研习室 · 题库校验" + (only ? "（仅 " + only + "）" : "（五科 + 课程 + 37 章案例）"));
 console.log("─".repeat(64));
 let grand = 0;
+let papersTotal = 0;
 for (const r of reports) {
   grand += r.total;
-  console.log(r.name + "（" + r.subject + "）  题库 " + r.total + " 题｜整卷 " + r.paper + " 题/" + r.paperScore + " 分｜额外练习 " + r.extras + " 题");
+  papersTotal += r.paperCount;
+  console.log(r.name + "（" + r.subject + "）  题库 " + r.total + " 题｜固定卷 " + r.paperCount + " 套 × " + r.paperLen + " 题（卷间不重复）｜额外练习 " + r.extras + " 题");
   console.log("  " + r.byType.filter((t) => t.bank > 0).map((t) => TYPE_LETTER[t.type] + " " + t.bank + "（卷 " + t.paper + "）").join("  "));
-  console.log("  章节覆盖：" + Object.entries(r.chapters).map(([k, v]) => k + " " + v.paper + "/" + v.total).join("  "));
+  console.log("  章节覆盖（五卷各卷题数 / 全章题库）：" + Object.entries(r.chapters).map(([k, v]) => k + " [" + v.papers.join(",") + "]/" + v.total).join("  "));
 }
+console.log("─".repeat(64));
 if (!only) {
-  console.log("─".repeat(64));
-  console.log("五科合计：" + grand + " 题（要求 ≥ 278）");
+  console.log("五科合计：" + grand + " 题（要求 ≥ 1500）｜固定卷 " + papersTotal + " 套（要求 25 套）｜审核案例 " + (caseCount || 0) + " 章（要求 37 章）");
 }
 if (warnings.length) {
   console.log("\n提示：");
@@ -473,7 +577,10 @@ if (errors.length) {
   errors.slice(0, 80).forEach((e) => console.log("  - " + e));
   if (errors.length > 80) console.log("  … 其余 " + (errors.length - 80) + " 个省略");
   process.exit(1);
-} else {
-  if (!only && grand < 278) { console.log("\n✗ 五科合计题数不足 278"); process.exit(1); }
-  console.log("\n✓ 校验全部通过");
 }
+if (!only) {
+  if (grand < 1500) { console.log("\n✗ 五科合计题数不足 1500（实际 " + grand + "）"); process.exit(1); }
+  if (papersTotal !== 25) { console.log("\n✗ 固定卷应为 25 套（五科 × 5），实际 " + papersTotal + " 套"); process.exit(1); }
+  if (caseCount !== meta.SUBJECTS.reduce((a, s) => a + s.chapters.length, 0)) { console.log("\n✗ 审核案例应覆盖每章（" + meta.SUBJECTS.reduce((a, s) => a + s.chapters.length, 0) + " 章），实际 " + caseCount + " 章"); process.exit(1); }
+}
+console.log("\n✓ 校验全部通过");

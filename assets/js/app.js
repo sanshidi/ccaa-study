@@ -105,6 +105,7 @@
         if (segs[1] === "result") return { view: "examResult", nav: "exam", title: "成绩与复盘" };
         return { view: "examHome", nav: "exam", title: "模拟考试" };
       case "wrong": return { view: "wrong", nav: "wrong", title: "错题本" };
+      case "weak": return { view: "weak", nav: "", title: "薄弱分析" };
       case "history": return { view: "history", nav: "exam", title: "考试记录" };
       case "data": return { view: "data", nav: "", title: "数据备份与恢复" };
       default: return { view: "notFound", nav: "", title: "页面不存在" };
@@ -123,14 +124,14 @@
 
   let current = null;
 
-  function makeCtx(route, info) {
+  function makeCtx(route, info, onTitle) {
     return {
       route: route,
       segs: route.segs,
       query: route.query,
       info: info,
       go: go,
-      setTitle: function (t) { document.title = t + " · " + APP_NAME; },
+      setTitle: function (t) { if (typeof onTitle === "function") onTitle(t); },
       rerender: function () {
         const y = window.scrollY || window.pageYOffset || 0;
         renderCurrent({ keepScroll: true, scrollY: y });
@@ -160,7 +161,8 @@
     const main = document.getElementById("main");
     if (!main) return;
     const viewFn = (CCAA.views || {})[info.view] || (CCAA.views || {}).notFound;
-    const ctx = makeCtx(route, info);
+    let requestedTitle = null;
+    const ctx = makeCtx(route, info, function (t) { requestedTitle = t; });
     let result;
     if (typeof viewFn !== "function") {
       result = { el: errorNode(new Error("view missing: " + info.view)) };
@@ -177,7 +179,7 @@
     else if (result instanceof Node) main.appendChild(result);
     current = result && result.el ? result : null;
 
-    const title = (result && result.title) || info.title || "首页";
+    const title = (result && result.title) || requestedTitle || info.title || "首页";
     document.title = title + " · " + APP_NAME;
     setActiveNav(info.nav);
     closeMenu();

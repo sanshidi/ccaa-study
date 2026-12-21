@@ -19,7 +19,37 @@
     function banks() { return opt.banks || CCAA.BANK || {}; }
     function bank(subject) { return banks()[subject] || null; }
     function bankQuestions(subject) { const b = bank(subject); return b && Array.isArray(b.questions) ? b.questions : []; }
-    function paperOf(subject) { const b = bank(subject); return b && Array.isArray(b.paper) ? b.paper : []; }
+    function paperOf(subject) {
+      const b = bank(subject);
+      if (!b) return [];
+      if (Array.isArray(b.paper) && b.paper.length) return b.paper;
+      if (Array.isArray(b.papers) && b.papers.length && b.papers[0] && Array.isArray(b.papers[0].questions)) return b.papers[0].questions;
+      return [];
+    }
+    /** 某科目的全部固定卷（每科 5 套；旧题库只有 bank.paper 时退化为 1 套） */
+    function papersOf(subject) {
+      const b = bank(subject);
+      if (!b) return [];
+      if (Array.isArray(b.papers) && b.papers.length) {
+        return b.papers.filter(function (p) { return p && Array.isArray(p.questions) && p.questions.length; }).map(function (p, i) {
+          const no = Number(p.no) || (i + 1);
+          return { no: no, id: p.id || (subject + "-p" + no), title: p.title || ("固定卷 " + no), questions: p.questions };
+        });
+      }
+      if (Array.isArray(b.paper) && b.paper.length) return [{ no: 1, id: subject + "-p1", title: "整卷", questions: b.paper }];
+      return [];
+    }
+    function paperInfo(subject, no) {
+      const want = Number(no);
+      const ps = papersOf(subject);
+      const hit = ps.filter(function (p) { return p.no === want; })[0];
+      return hit || null;
+    }
+    /** 记录/会话上的固定卷标注：无 paperNo 的旧数据返回「旧版整卷」 */
+    function paperLabel(item) {
+      const n = item && Number(item.paperNo);
+      return n >= 1 ? "固定卷 " + n : "旧版整卷";
+    }
     function qmap() {
       if (qIndex) return qIndex;
       qIndex = new Map();
@@ -488,12 +518,26 @@
 
     /* ───────────── 模拟考试 ───────────── */
 
+    /** 旧版记录 / 会话没有卷号字段时统一补 null，读取层始终能拿到 paperNo / paperId / paperTitle */
+    function withPaperFields(obj) {
+      if (!obj || typeof obj !== "object") return obj;
+      if (obj.paperNo !== undefined && obj.paperNo !== null) return obj;
+      return Object.assign({}, obj, {
+        paperNo: null,
+        paperId: typeof obj.paperId === "string" && obj.paperId ? obj.paperId : null,
+        paperTitle: typeof obj.paperTitle === "string" && obj.paperTitle ? obj.paperTitle : null
+      });
+    }
     function getSession() {
       const s = store.get("session");
-      return s && typeof s === "object" && Array.isArray(s.paper) && s.paper.length ? s : null;
+      if (!(s && typeof s === "object" && Array.isArray(s.paper) && s.paper.length)) return null;
+      return withPaperFields(s);
     }
     function saveSession(s) { return store.set("session", s); }
-    function getExams() { const e = store.get("exams"); return Array.isArray(e) ? e : []; }
+    function getExams() {
+      const e = store.get("exams");
+      return Array.isArray(e) ? e.map(withPaperFields) : [];
+    }
     function listExams() {
       return getExams().slice().sort(function (a, b) { return (b.submittedAt || 0) - (a.submittedAt || 0); });
     }
@@ -512,9 +556,13 @@
       let id = E.makeId("ex", session.startedAt, randFn);
       let guard = 0;
       while (exams.some(function (r) { return r.id === id; }) && guard++ < 10) id = E.makeId("ex", submittedAt + guard, randFn);
+      const paperNo = Number(session.paperNo) >= 1 ? Number(session.paperNo) : null;
       const record = {
         id: id,
         subject: session.subject,
+        paperNo: paperNo,
+        paperId: paperNo ? (session.paperId || (session.subject + "-p" + paperNo)) : null,
+        paperTitle: paperNo ? (session.paperTitle || ("固定卷 " + paperNo)) : null,
         paper: session.paper.slice(),
         answers: Object.assign({}, session.answers || {}),
         marks: Object.assign({}, session.marks || {}),
@@ -554,21 +602,31 @@
     }
     function getActiveSession(at) { return syncExam(at).session; }
 
-    /** 开始考试；若已有未超时的考试则续考（resumed=true） */
-    function startExam(subject, at) {
+    /**
+     * 开始考试；若已有未超时的考试则续考（resumed=true，保留原卷号）。
+     * paperNo 省略时默认第 1 套固定卷；记录与会话都会带上 paperNo / paperId / paperTitle。
+     */
+    function startExam(subject, at, paperNo) {
       const now = t(at);
       if (!bank(subject)) return { ok: false, error: "科目不存在或题库尚未加载" };
-      const paper = paperOf(subject);
-      if (!paper.length) return { ok: false, error: "该科目还没有可用的整卷" };
+      const ps = papersOf(subject);
+      if (!ps.length) return { ok: false, error: "该科目还没有可用的整卷" };
       const existing = getSession();
       if (existing) {
         if (!E.isExpired(existing.endAt, now)) return { ok: true, resumed: true, session: existing };
         finalizeSession(existing, now, true);
       }
+      const wantNo = paperNo === undefined || paperNo === null || paperNo === "" ? 1 : Number(paperNo);
+      if (!isFinite(wantNo) || Math.floor(wantNo) !== wantNo) return { ok: false, error: "固定卷编号无效" };
+      const p = ps.filter(function (x) { return x.no === wantNo; })[0];
+      if (!p || !p.questions.length) return { ok: false, error: "没有找到固定卷 " + wantNo + "（可选 1–" + ps.length + "）" };
       const session = {
         id: E.makeId("ses", now, randFn),
         subject: subject,
-        paper: paper.slice(),
+        paperNo: p.no,
+        paperId: p.id,
+        paperTitle: p.title,
+        paper: p.questions.slice(),
         answers: {},
         marks: {},
         notes: {},
@@ -644,6 +702,70 @@
       rec.selfAssess[qid] = { checked: valid, assessed: assessed === true };
       store.set("exams", exams);
       return E.gradeRecord(E.paperQuestions(bankQuestions(rec.subject), rec.paper), rec);
+    }
+
+    /* ───────────── 按章节薄弱分析（只统计真实客观题作答记录） ───────────── */
+
+    /**
+     * 按科目逐章统计：样本量 attempts（客观题作答次数）、正确率 accuracy、覆盖题数、
+     * 错题本内客观题数量 wrong；样本不足 / 暂无记录会明确标注。
+     * 主观题不参与正确率计算；错题只计客观题，与「真实客观题记录」口径一致。
+     */
+    function chapterAnalysis(subjectId) {
+      const subj = CCAA.SUBJECT_MAP && CCAA.SUBJECT_MAP[subjectId];
+      if (!subj) return null;
+      const stats = getStats();
+      const wrong = getWrong();
+      const qs = bankQuestions(subjectId);
+      const minSample = Number(config.weakMinSample) > 0 ? Math.floor(Number(config.weakMinSample)) : 8;
+      const weakAcc = Number(config.weakAccuracy) > 0 ? Number(config.weakAccuracy) : 60;
+      const watchAcc = Number(config.weakWatch) > 0 ? Number(config.weakWatch) : 80;
+      const chapters = subj.chapters.map(function (c) {
+        const scope = qs.filter(function (q) { return q.chapter === c.id; });
+        const obj = scope.filter(function (q) { return E.isObjective(q); });
+        let attempts = 0, correct = 0, covered = 0;
+        const wrongIds = [];
+        obj.forEach(function (q) {
+          const st = stats[q.id];
+          if (st && st.seen > 0) {
+            covered += 1;
+            attempts += st.seen;
+            correct += Math.max(0, Math.min(st.seen, Number(st.correct) || 0));
+          }
+          if (wrong[q.id]) wrongIds.push(q.id);
+        });
+        const accuracy = attempts > 0 ? Math.round((correct / attempts) * 100) : null;
+        let status = "empty";
+        if (attempts > 0) {
+          if (attempts < minSample) status = "low";
+          else if (accuracy < weakAcc) status = "weak";
+          else if (accuracy < watchAcc) status = "watch";
+          else status = "good";
+        }
+        return {
+          id: c.id, title: c.title, attempts: attempts, correct: correct, accuracy: accuracy,
+          covered: covered, total: obj.length, totalAll: scope.length,
+          wrong: wrongIds.length, wrongIds: wrongIds, status: status
+        };
+      });
+      const sum = function (k, rows) { return rows.reduce(function (a, r) { return a + r[k]; }, 0); };
+      const attempts = sum("attempts", chapters);
+      const correct = sum("correct", chapters);
+      const wrongTotal = sum("wrong", chapters);
+      const covered = sum("covered", chapters);
+      const total = sum("total", chapters);
+      const weak = chapters.filter(function (r) { return r.status === "weak"; }).map(function (r) { return r.id; });
+      return {
+        subject: subjectId,
+        chapters: chapters,
+        attempts: attempts, correct: correct, accuracy: attempts > 0 ? Math.round((correct / attempts) * 100) : null,
+        covered: covered, total: total, wrong: wrongTotal,
+        wrongOpen: wrongIds(subjectId).filter(function (id) { const q = questionOf(id); return q && E.isObjective(q); }).length,
+        hasRecords: attempts > 0,
+        weak: weak,
+        sampleEnough: attempts >= minSample,
+        thresholds: { minSample: minSample, weak: weakAcc, watch: watchAcc }
+      };
     }
 
     /* ───────────── 首页统计 ───────────── */
@@ -745,6 +867,11 @@
       syncExam: syncExam,
       getActiveSession: getActiveSession,
       startExam: startExam,
+      paperOf: paperOf,
+      papersOf: papersOf,
+      paperInfo: paperInfo,
+      paperLabel: paperLabel,
+      chapterAnalysis: chapterAnalysis,
       saveExamAnswer: saveExamAnswer,
       saveExamNote: saveExamNote,
       setExamIndex: setExamIndex,

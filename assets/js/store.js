@@ -308,6 +308,14 @@
       return { ok: errors.length === 0, errors: errors, warnings: warnings, data: data, summary: summary, dropped: dropped };
     }
 
+    function paperMeta(r) {
+      const no = r && Number(r.paperNo);
+      if (!Number.isInteger(no) || no < 1 || no > 5) return { paperNo: null, paperId: null, paperTitle: null };
+      const pid = typeof r.paperId === "string" && /^[a-z]+-p[1-5]$/.test(r.paperId) ? r.paperId : null;
+      const title = typeof r.paperTitle === "string" && r.paperTitle.trim() ? cleanText(r.paperTitle, 40) : ("固定卷 " + no);
+      return { paperNo: no, paperId: pid, paperTitle: title };
+    }
+
     function cleanExam(r) {
       if (!isPlain(r)) return null;
       if (SUBJECT_IDS.indexOf(r.subject) === -1) return null;
@@ -344,9 +352,13 @@
           selfAssess[qid] = { checked: checked, assessed: sa.assessed === true };
         });
       }
+      const pm = paperMeta(r);
       return {
         id: typeof r.id === "string" && /^[\w-]{1,64}$/.test(r.id) ? r.id : "ex-import-" + Math.floor(Math.random() * 1e9).toString(36),
         subject: r.subject,
+        paperNo: pm.paperNo,
+        paperId: pm.paperId,
+        paperTitle: pm.paperTitle,
         paper: paper,
         answers: answers,
         marks: marks,
@@ -374,9 +386,13 @@
       });
       const marks = {};
       if (isPlain(s.marks)) Object.keys(s.marks).slice(0, 200).forEach(function (qid) { if (QID_RE.test(qid) && s.marks[qid] === true) marks[qid] = true; });
+      const pm = paperMeta(s);
       return {
         id: typeof s.id === "string" && /^[\w-]{1,64}$/.test(s.id) ? s.id : "ex-" + s.startedAt.toString(36),
         subject: s.subject,
+        paperNo: pm.paperNo,
+        paperId: pm.paperId,
+        paperTitle: pm.paperTitle,
         paper: s.paper.slice(),
         answers: answers,
         marks: marks,

@@ -22,7 +22,8 @@ import { ROOT, assert, suite, finish, readText, exists, loadCCAA } from "./harne
 const SUBJECT_IDS = ["general", "itsms", "qms", "mgmt", "isms"];
 const DATA_FILES = ["data/subjects.js", "data/course.js"]
   .concat(SUBJECT_IDS.map((id) => "data/learn-" + id + ".js"))
-  .concat(SUBJECT_IDS.map((id) => "data/questions-" + id + ".js"));
+  .concat(SUBJECT_IDS.map((id) => "data/questions-" + id + ".js"))
+  .concat(["data/cases.js"]);
 const CORE_FILES = ["assets/js/ui.js", "assets/js/engine.js", "assets/js/store.js", "assets/js/services.js"];
 
 const sandbox = loadCCAA(DATA_FILES.concat(CORE_FILES), { URLSearchParams: URLSearchParams, location: { hash: "" } });
@@ -53,8 +54,10 @@ function makeEnv(startAt) {
   return { raw: raw, clock: clock, svc: mk(), mk: mk };
 }
 
-function paperOf(subject) {
-  return E.paperQuestions(CCAA.BANK[subject].questions, CCAA.BANK[subject].paper);
+function paperOf(subject, no) {
+  const b = CCAA.BANK[subject];
+  const p = b.papers.filter(function (x) { return x.no === (no || 1); })[0] || b.papers[0];
+  return E.paperQuestions(b.questions, p.questions);
 }
 function objOf(subject) { return paperOf(subject).filter(function (q) { return E.isObjective(q); }); }
 function subOf(subject) { return paperOf(subject).filter(function (q) { return E.isSubjective(q); }); }
@@ -72,25 +75,38 @@ function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
 
 const s1 = suite("1. 五科题库与课程结构");
 
-s1.test("五科齐全，题量合计不少于 278，整卷均为 100 分", function () {
+s1.test("五科齐全，题量合计不少于 1500，25 套固定卷均为 100 分且卷间不重复", function () {
   assert.equal(CCAA.SUBJECTS.length, 5);
-  let total = 0;
+  let total = 0, paperTotal = 0;
   CCAA.SUBJECTS.forEach(function (s) {
     const b = CCAA.BANK[s.id];
-    assert.ok(b && Array.isArray(b.questions) && Array.isArray(b.paper), s.id + " 缺少题库");
+    assert.ok(b && Array.isArray(b.questions) && Array.isArray(b.papers), s.id + " 缺少题库或固定卷");
     total += b.questions.length;
-    let paperScore = 0;
-    b.paper.forEach(function (id) {
-      const q = b.questions.filter(function (x) { return x.id === id; })[0];
-      assert.ok(q, s.id + " 整卷题号不存在：" + id);
-      paperScore += q.score;
+    assert.equal(b.papers.length, 5, s.id + " 应有 5 套固定卷");
+    paperTotal += b.papers.length;
+    const seenInPapers = new Set();
+    b.papers.forEach(function (p, pi) {
+      let paperScore = 0;
+      p.questions.forEach(function (id) {
+        const q = b.questions.filter(function (x) { return x.id === id; })[0];
+        assert.ok(q, s.id + " 固定卷 " + (pi + 1) + " 题号不存在：" + id);
+        assert.ok(!seenInPapers.has(id), s.id + " 固定卷间题目重复：" + id);
+        seenInPapers.add(id);
+        paperScore += q.score;
+      });
+      assert.equal(p.no, pi + 1, s.id + " 固定卷编号");
+      assert.equal(p.title, "固定卷 " + (pi + 1));
+      assert.equal(p.id, s.id + "-p" + (pi + 1));
+      assert.equal(paperScore, 100, s.id + " 固定卷 " + (pi + 1) + " 满分应为 100");
+      assert.equal(p.questions.length, s.totalQuestions, s.id + " 固定卷 " + (pi + 1) + " 题数");
     });
-    assert.equal(paperScore, 100, s.id + " 整卷满分应为 100");
-    assert.equal(b.paper.length, s.totalQuestions, s.id + " 整卷题数");
+    assert.deepEqual(clone(b.paper), clone(b.papers[0].questions), s.id + " 兼容字段 paper 应等于固定卷 1");
     assert.equal(s.bank.total, b.questions.length, s.id + " 题库题量与元数据一致");
+    assert.ok(b.questions.length >= 5 * s.totalQuestions, s.id + " 题库应至少覆盖 5 套固定卷");
   });
-  assert.ok(total >= 278, "五科题库合计应 ≥ 278，实际 " + total);
-  assert.equal(total, 319);
+  assert.ok(total >= 1500, "五科题库合计应 ≥ 1500，实际 " + total);
+  assert.equal(total, 1518);
+  assert.equal(paperTotal, 25);
 });
 
 s1.test("题目 ID 全局唯一且符合规则，科目 / 章节归属正确", function () {
@@ -109,7 +125,7 @@ s1.test("题目 ID 全局唯一且符合规则，科目 / 章节归属正确", f
       assert.ok(!/真题|押题|保过|包过|原题/.test([q.stem, q.explanation, q.source].join(" ")), q.id + " 出现禁止词");
     });
   });
-  assert.equal(seen.size, 319);
+  assert.equal(seen.size, 1518);
 });
 
 s1.test("客观题选项、答案与分值有效；判断题固定 A=正确 / B=错误", function () {
@@ -144,7 +160,7 @@ s1.test("客观题选项、答案与分值有效；判断题固定 A=正确 / B=
   });
 });
 
-s1.test("主观题要点条数、分值与题分一致；整卷题型配比符合蓝图", function () {
+s1.test("主观题要点条数、分值与题分一致；5 套固定卷题型配比符合蓝图且每卷每章 ≥ 2 题", function () {
   CCAA.SUBJECTS.forEach(function (s) {
     CCAA.BANK[s.id].questions.forEach(function (q) {
       if (!E.isSubjective(q)) return;
@@ -158,18 +174,23 @@ s1.test("主观题要点条数、分值与题分一致；整卷题型配比符�
       assert.equal(sum, q.score, q.id + " 要点分值和应等于题分");
       assert.ok(q.explanation && q.explanation.length >= 100, q.id + " 讲解过短");
     });
-    // 整卷题型配比
-    const paper = paperOf(s.id);
-    s.blueprint.forEach(function (bp) {
-      const got = paper.filter(function (q) { return q.type === bp.type; }).length;
-      assert.equal(got, bp.count, s.id + " 整卷 " + bp.type + " 题数");
+    // 每套固定卷的题型配比与章节覆盖
+    CCAA.BANK[s.id].papers.forEach(function (p) {
+      const paper = paperOf(s.id, p.no);
+      assert.equal(paper.length, p.questions.length, s.id + " 固定卷 " + p.no + " 题号全部可解析");
+      s.blueprint.forEach(function (bp) {
+        const got = paper.filter(function (q) { return q.type === bp.type; }).length;
+        assert.equal(got, bp.count, s.id + " 固定卷 " + p.no + " " + bp.type + " 题数");
+      });
+      s.chapters.forEach(function (ch) {
+        const inPaper = paper.filter(function (q) { return q.chapter === ch.id; }).length;
+        assert.ok(inPaper >= 2, s.id + " 固定卷 " + p.no + " 章节 " + ch.id + " 不足 2 题");
+      });
     });
-    // 每章整卷 ≥ 2 题、题库 ≥ 3 题
+    // 题库每章 ≥ 10 题
     s.chapters.forEach(function (ch) {
       const all = CCAA.BANK[s.id].questions.filter(function (q) { return q.chapter === ch.id; }).length;
-      const inPaper = paper.filter(function (q) { return q.chapter === ch.id; }).length;
-      assert.ok(all >= 3, s.id + " 章节 " + ch.id + " 题库不足 3 题");
-      assert.ok(inPaper >= 2, s.id + " 章节 " + ch.id + " 整卷不足 2 题");
+      assert.ok(all >= 10, s.id + " 章节 " + ch.id + " 题库不足 10 题（实际 " + all + "）");
     });
   });
 });
@@ -1381,6 +1402,9 @@ s8.test("dispatch：各路由映射到正确视图与导航高亮项", function 
     ["#/exam/run", "examRun", "exam"],
     ["#/exam/result?id=ex-1", "examResult", "exam"],
     ["#/wrong", "wrong", "wrong"],
+    ["#/weak", "weak", ""],
+    ["#/weak?subject=qms", "weak", ""],
+    ["#/weak?subject=general&chapter=g1", "weak", ""],
     ["#/history", "history", "exam"],
     ["#/data", "data", ""],
     ["#/no-such-page", "notFound", ""]
@@ -1507,16 +1531,17 @@ s9.test("错题本有题时，复盘日按真实错题数量练习并如实显�
 s9.test("题型与章节零交集时不会被悄悄替换：如实返回 0 题，不生成假数据", function () {
   const env = makeEnv();
   const svc = env.svc;
-  const av = svc.practiceAvailability({ mode: "smart", subject: "general", chapters: ["g1"], types: ["essay"], count: 5 });
+  // general 无综合应用题：选「g1 + 综合应用」制造题型与章节零交集
+  const av = svc.practiceAvailability({ mode: "smart", subject: "general", chapters: ["g1"], types: ["integrated"], count: 5 });
   assert.equal(av.available, 0);
   assert.equal(av.take, 0);
-  const built = svc.buildPractice({ mode: "smart", subject: "general", chapters: ["g1"], types: ["essay"], count: 5 });
+  const built = svc.buildPractice({ mode: "smart", subject: "general", chapters: ["g1"], types: ["integrated"], count: 5 });
   assert.equal(built.questions.length, 0);
   // 每个章节至少有一种题型可练
   CCAA.SUBJECTS.forEach(function (s) {
     s.chapters.forEach(function (ch) {
       const total = CCAA.BANK[s.id].questions.filter(function (q) { return q.chapter === ch.id; }).length;
-      assert.ok(total >= 3, s.id + "/" + ch.id + " 可练题量不足");
+      assert.ok(total >= 10, s.id + "/" + ch.id + " 可练题量不足（每章至少 10 题）");
     });
   });
 });
@@ -1538,7 +1563,7 @@ s10.test("index.html 引用的脚本 / 样式 / 图标全部存在且为相对�
     assert.ok(exists(ref), "引用的资源不存在：" + ref);
   });
   const scripts = refs.filter(function (r) { return r.slice(-3) === ".js"; });
-  DATA_FILES.concat(CORE_FILES, ["assets/js/app.js", "assets/js/view-home.js", "assets/js/view-plan.js", "assets/js/view-practice.js", "assets/js/view-exam.js", "assets/js/view-wrong.js", "assets/js/view-data.js"]).forEach(function (f) {
+  DATA_FILES.concat(CORE_FILES, ["assets/js/app.js", "assets/js/view-home.js", "assets/js/view-plan.js", "assets/js/view-practice.js", "assets/js/view-exam.js", "assets/js/view-wrong.js", "assets/js/view-weak.js", "assets/js/view-data.js"]).forEach(function (f) {
     assert.ok(scripts.indexOf(f) !== -1, "index.html 未加载 " + f);
   });
   // 加载顺序：数据 → ui → engine → store → services → app → 视图
@@ -1554,7 +1579,7 @@ s10.test("index.html 引用的脚本 / 样式 / 图标全部存在且为相对�
 });
 
 s10.test("视图与业务脚本不使用 innerHTML / document.write 写入动态内容", function () {
-  const viewFiles = ["assets/js/view-home.js", "assets/js/view-plan.js", "assets/js/view-practice.js", "assets/js/view-exam.js", "assets/js/view-wrong.js", "assets/js/view-data.js", "assets/js/app.js", "assets/js/services.js", "assets/js/engine.js", "assets/js/store.js"];
+  const viewFiles = ["assets/js/view-home.js", "assets/js/view-plan.js", "assets/js/view-practice.js", "assets/js/view-exam.js", "assets/js/view-wrong.js", "assets/js/view-weak.js", "assets/js/view-data.js", "assets/js/app.js", "assets/js/services.js", "assets/js/engine.js", "assets/js/store.js"];
   viewFiles.forEach(function (f) {
     const src = readText(f);
     assert.ok(!/\.innerHTML\s*=/.test(src), f + " 不应写 innerHTML");
@@ -1581,8 +1606,12 @@ s10.test("数据文件不含脚本片段；config 关键参数正确", function 
   assert.equal(c.storagePrefix, "ccaa-study:v1:");
   assert.equal(c.schemaVersion, 1);
   assert.equal(c.appId, "ccaa-study");
+  assert.equal(c.weakMinSample, 8);
+  assert.equal(c.weakAccuracy, 60);
+  assert.equal(c.weakWatch, 80);
+  assert.equal(c.fixedPapersPerSubject, 5);
   // 可选配置文件均存在
-  ["assets/css/style.css", "assets/favicon.svg", "assets/js/view-home.js", "assets/js/view-exam.js", "docs/CONTENT-SPEC.md"].forEach(function (f) {
+  ["assets/css/style.css", "assets/favicon.svg", "assets/js/view-home.js", "assets/js/view-exam.js", "assets/js/view-weak.js", "data/cases.js", "docs/CONTENT-SPEC.md"].forEach(function (f) {
     assert.ok(exists(f), "缺少文件：" + f);
   });
 });
@@ -1876,9 +1905,506 @@ s12.test("有记录时：按 作答 + 答错×3 + 整卷×2 + 仍在错题本×4
   assert.equal(act[act.length - 1].title, "常考题型");
 });
 
+/* ═══════════════════════ 13. 固定卷（25 套） ═══════════════════════ */
+
+const s13 = suite("13. 五科固定卷：25 套可选卷、卷号贯穿续考 / 历史 / 备份与旧数据兼容");
+
+s13.test("每科 5 套固定卷：卷号、标题、题量与卷间去重，非法卷号不可开考", function () {
+  const env = makeEnv();
+  const svc = env.svc;
+  let total = 0;
+  CCAA.SUBJECTS.forEach(function (s) {
+    const papers = svc.papersOf(s.id);
+    assert.equal(papers.length, 5, s.id + " 固定卷数量");
+    assert.equal(papers.map(function (p) { return p.no; }).join(","), "1,2,3,4,5");
+    assert.equal(papers.map(function (p) { return p.title; }).join(","), "固定卷 1,固定卷 2,固定卷 3,固定卷 4,固定卷 5");
+    total += papers.length;
+    const seen = new Set();
+    papers.forEach(function (p) {
+      assert.equal(p.questions.length, s.totalQuestions, s.id + " 固定卷 " + p.no + " 题量");
+      assert.equal(p.id, s.id + "-p" + p.no);
+      assert.equal(svc.paperInfo(s.id, p.no).id, p.id);
+      p.questions.forEach(function (id) {
+        assert.ok(!seen.has(id), s.id + " 固定卷间重复题目：" + id);
+        seen.add(id);
+      });
+    });
+    assert.equal(svc.paperInfo(s.id, 0), null);
+    assert.equal(svc.paperInfo(s.id, 6), null);
+    assert.equal(svc.paperInfo(s.id, "abc"), null);
+    // 兼容旧调用：paperOf 返回第 1 套固定卷
+    assert.deepEqual(clone(svc.paperOf(s.id)), clone(papers[0].questions));
+    assert.equal(svc.papersOf("nope").length, 0);
+  });
+  assert.equal(total, 25);
+
+  // 非法卷号不能开考，也不留下会话
+  const bad1 = svc.startExam("general", undefined, 6);
+  assert.equal(bad1.ok, false);
+  assert.ok(/固定卷 6/.test(bad1.error), "错误信息应指明卷号：" + bad1.error);
+  assert.equal(svc.startExam("general", undefined, 0).ok, false);
+  assert.equal(svc.startExam("general", undefined, 2.5).ok, false);
+  assert.equal(svc.startExam("general", undefined, "x").ok, false);
+  assert.equal(svc.startExam("nope", undefined, 1).ok, false);
+  assert.equal(svc.getActiveSession(), null, "非法开考不应创建会话");
+  assert.equal(svc.listExams().length, 0);
+});
+
+s13.test("默认卷号 1；卷号贯穿开考 → 续考 → 刷新 → 交卷成绩 → 历史", function () {
+  const T0 = 1760000000000;
+  const env = makeEnv(T0);
+  const svc = env.svc;
+  const def = svc.startExam("mgmt", T0);
+  assert.equal(def.ok, true);
+  assert.equal(def.session.paperNo, 1);
+  assert.equal(def.session.paperId, "mgmt-p1");
+  assert.equal(def.session.paperTitle, "固定卷 1");
+  assert.equal(svc.submitExam(T0 + 5000).record.paperNo, 1);
+
+  const ps = svc.papersOf("qms");
+  const r = svc.startExam("qms", T0 + 10000, 3);
+  assert.equal(r.ok, true);
+  assert.equal(r.resumed, false);
+  assert.equal(r.session.paperNo, 3);
+  assert.equal(r.session.paperId, "qms-p3");
+  assert.equal(r.session.paperTitle, "固定卷 3");
+  assert.deepEqual(clone(r.session.paper), clone(ps[2].questions), "作答题目来自固定卷 3");
+  assert.equal(JSON.stringify(r.session.paper) === JSON.stringify(ps[0].questions), false, "不是固定卷 1");
+  assert.equal(svc.paperLabel(r.session), "固定卷 3");
+
+  // 续考：即使换科目 / 换卷号，也保留原进行中的卷号
+  const again = svc.startExam("general", T0 + 20000, 1);
+  assert.equal(again.resumed, true);
+  assert.equal(again.session.subject, "qms");
+  assert.equal(again.session.paperNo, 3);
+  assert.equal(again.session.paperId, "qms-p3");
+  assert.equal(svc.paperLabel(again.session), "固定卷 3");
+
+  // 刷新页面（同一存储重建 store/services）：卷号原样恢复
+  const svc2 = env.mk();
+  const ses = svc2.getActiveSession(T0 + 30000);
+  assert.equal(ses.paperNo, 3);
+  assert.equal(ses.paperId, "qms-p3");
+  assert.equal(ses.paperTitle, "固定卷 3");
+  assert.equal(svc2.paperLabel(ses), "固定卷 3");
+
+  // 交卷：记录带卷号，题号与固定卷 3 一致
+  const rec = svc2.submitExam(T0 + 60000).record;
+  assert.equal(rec.paperNo, 3);
+  assert.equal(rec.paperId, "qms-p3");
+  assert.equal(rec.paperTitle, "固定卷 3");
+  assert.deepEqual(clone(rec.paper), clone(ps[2].questions));
+  assert.equal(svc2.paperLabel(rec), "固定卷 3");
+  const saved = svc2.getExam(rec.id);
+  assert.equal(saved.paperNo, 3);
+  assert.equal(saved.paperId, "qms-p3");
+  assert.equal(saved.paperTitle, "固定卷 3");
+
+  // 同一科再考固定卷 5：历史里两场卷号各不相同
+  const r5 = env.mk().startExam("qms", T0 + 120000, 5);
+  assert.equal(r5.session.paperNo, 5);
+  const rec5 = env.mk().submitExam(T0 + 180000).record;
+  assert.equal(rec5.paperNo, 5);
+  const qmsExams = env.mk().listExams().filter(function (x) { return x.subject === "qms"; });
+  assert.equal(qmsExams.length, 2);
+  assert.deepEqual(qmsExams.map(function (x) { return x.paperNo; }).sort(), [3, 5]);
+  assert.equal(qmsExams.every(function (x) { return x.paperId === "qms-p" + x.paperNo && x.paperTitle === "固定卷 " + x.paperNo; }), true);
+});
+
+s13.test("备份导出 → 导入恢复：卷号、卷标题与试卷题目原样保留", function () {
+  const T0 = 1760000000000;
+  const envA = makeEnv(T0);
+  const svcA = envA.svc;
+  svcA.startExam("general", T0, 2);
+  svcA.saveExamAnswer(objOf("general", 2)[0].id, objOf("general", 2)[0].answer, T0 + 1000);
+  const recA = svcA.submitExam(T0 + 60000).record;
+  svcA.startExam("isms", T0 + 70000, 4);
+  const text = svcA.exportText(T0 + 80000);
+
+  const envB = makeEnv(T0 + 90000);
+  const svcB = envB.svc;
+  const parsed = svcB.previewImport(text);
+  assert.equal(parsed.ok, true, (parsed.errors || []).join("；"));
+  assert.equal(parsed.dropped, 0);
+  assert.ok(svcB.applyImport(parsed).ok);
+  const recB = svcB.getExam(recA.id);
+  assert.ok(recB);
+  assert.equal(recB.paperNo, 2);
+  assert.equal(recB.paperId, "general-p2");
+  assert.equal(recB.paperTitle, "固定卷 2");
+  assert.deepEqual(clone(recB.paper), clone(recA.paper));
+  assert.equal(svcB.paperLabel(recB), "固定卷 2");
+  // 导出不含进行中会话，恢复后不会凭空多出考试
+  assert.equal(svcB.getActiveSession(T0 + 100000), null);
+});
+
+s13.test("旧数据兼容：没有卷号的旧记录 / 旧会话 / 旧备份标为「旧版整卷」仍可复盘", function () {
+  const T0 = 1760000000000;
+  const env = makeEnv(T0);
+  const oldPaper = CCAA.BANK.general.papers[0].questions.slice(0, 8);
+  const legacyExam = {
+    id: "ex-legacy-1", subject: "general", paper: oldPaper, answers: {}, marks: {}, notes: {}, selfAssess: {},
+    startedAt: T0, submittedAt: T0 + 300000, endAt: T0 + 120 * 60000, durationMs: 300000, autoSubmitted: false
+  };
+  env.raw.setItem("ccaa-study:v1:exams", JSON.stringify([legacyExam]));
+  const svc = env.mk();
+  const rec = svc.getExam("ex-legacy-1");
+  assert.ok(rec, "旧记录应被读取");
+  assert.equal(rec.paperNo, null);
+  assert.equal(rec.paperId, null);
+  assert.equal(rec.paperTitle, null);
+  assert.equal(svc.paperLabel(rec), "旧版整卷");
+  const g = svc.gradeExam(rec);
+  assert.ok(g && typeof g.total === "number", "旧记录仍可评分复盘");
+
+  // 旧版进行中会话（无 paperNo）：仍可续考，交卷后为旧版整卷
+  const legacySession = {
+    id: "ses-legacy-1", subject: "qms", paper: CCAA.BANK.qms.papers[0].questions.slice(0, 8),
+    answers: {}, marks: {}, notes: {}, index: 0, startedAt: T0 + 400000, endAt: T0 + 120 * 60000 + 400000
+  };
+  env.raw.setItem("ccaa-study:v1:session", JSON.stringify(legacySession));
+  const svc2 = env.mk();
+  const ses = svc2.getActiveSession(T0 + 500000);
+  assert.ok(ses, "旧会话应恢复");
+  assert.equal(ses.paperNo, null);
+  assert.equal(svc2.paperLabel(ses), "旧版整卷");
+  const done = svc2.submitExam(T0 + 600000).record;
+  assert.equal(done.paperNo, null);
+  assert.equal(svc2.paperLabel(done), "旧版整卷");
+
+  // 旧版备份（导出对象里 exams 无 paperNo 字段）导入后标为旧版整卷
+  const backup = {
+    app: "ccaa-study", schema: 1, exportedAt: new Date(T0).toISOString(),
+    data: { meta: {}, progress: {}, wrong: {}, fav: {}, stats: {}, activity: [], exams: [legacyExam] }
+  };
+  const envB = makeEnv(T0 + 700000);
+  const parsed = envB.svc.previewImport(JSON.stringify(backup));
+  assert.equal(parsed.ok, true, (parsed.errors || []).join("；"));
+  assert.ok(envB.svc.applyImport(parsed).ok);
+  const imported = envB.svc.getExam("ex-legacy-1");
+  assert.ok(imported);
+  assert.equal(imported.paperNo, null);
+  assert.equal(envB.svc.paperLabel(imported), "旧版整卷");
+  assert.equal(envB.svc.paperLabel({ paperNo: 2 }), "固定卷 2");
+  assert.equal(envB.svc.paperLabel(null), "旧版整卷");
+  assert.equal(envB.svc.paperLabel({}), "旧版整卷");
+});
+
+/* ═══════════════════════ 14. 章节薄弱分析 ═══════════════════════ */
+
+const s14 = suite("14. 章节薄弱分析：真实样本、正确率、错题、空态与状态判定");
+
+function objIn(sid, cid) {
+  return CCAA.BANK[sid].questions.filter(function (q) { return q.chapter === cid && E.isObjective(q); });
+}
+/** 在指定章节按顺序作答：先答对 c 次，再答错 w 次（循环取题，超过题数会重复作答同一题） */
+function answerIn(svc, sid, cid, c, w, at) {
+  const list = objIn(sid, cid);
+  let i = 0;
+  for (let k = 0; k < c; k++) svc.recordPracticeResult(list[i++ % list.length], true, at || 1000);
+  for (let k = 0; k < w; k++) svc.recordPracticeResult(list[i++ % list.length], false, at || 1000);
+  return list;
+}
+
+s14.test("空态：没有作答记录时每章均为 empty，不虚报正确率，阈值来自 CONFIG", function () {
+  const env = makeEnv();
+  const svc = env.svc;
+  const a = svc.chapterAnalysis("general");
+  assert.ok(a);
+  assert.equal(a.subject, "general");
+  assert.equal(a.hasRecords, false);
+  assert.equal(a.attempts, 0);
+  assert.equal(a.correct, 0);
+  assert.equal(a.accuracy, null);
+  assert.equal(a.wrong, 0);
+  assert.equal(a.wrongOpen, 0);
+  assert.equal(a.covered, 0);
+  assert.equal(a.sampleEnough, false);
+  assert.deepEqual(clone(a.weak), []);
+  assert.deepEqual(clone(a.thresholds), { minSample: 8, weak: 60, watch: 80 });
+  assert.equal(a.chapters.length, CCAA.SUBJECT_MAP.general.chapters.length);
+  a.chapters.forEach(function (r) {
+    assert.equal(r.status, "empty", r.id + " 空态状态");
+    assert.equal(r.attempts, 0);
+    assert.equal(r.accuracy, null);
+    assert.equal(r.wrong, 0);
+    assert.equal(r.covered, 0);
+    assert.deepEqual(clone(r.wrongIds), []);
+    assert.ok(r.total > 0, r.id + " 应统计客观题总数");
+    assert.ok(r.totalAll >= r.total, r.id + " 全章题量不少于客观题");
+  });
+  assert.equal(svc.chapterAnalysis("nope"), null);
+  assert.equal(svc.chapterAnalysis(), null);
+});
+
+s14.test("样本不足不贴薄弱标签；8 次起按正确率判定薄弱 / 需巩固 / 良好，并与错题联动", function () {
+  const env = makeEnv(1760000000000);
+  const svc = env.svc;
+  const sid = "general";
+  // g4：只答 5 次且全错 → 样本不足，不判定为薄弱
+  answerIn(svc, sid, "g4", 0, 5);
+  let a = svc.chapterAnalysis(sid);
+  let r = a.chapters.filter(function (x) { return x.id === "g4"; })[0];
+  assert.equal(r.status, "low");
+  assert.equal(r.attempts, 5);
+  assert.equal(r.accuracy, 0);
+  assert.equal(r.wrong, 5);
+  assert.deepEqual(clone(a.weak), [], "样本不足不应进入薄弱列表");
+  assert.equal(a.sampleEnough, false, "总样本 5 次不足 8 次");
+
+  // 再答错 3 次 → 8 次 0% → 薄弱
+  const list4 = objIn(sid, "g4");
+  for (let k = 0; k < 3; k++) svc.recordPracticeResult(list4[(5 + k) % list4.length], false, 1100);
+  // g1：4 对 4 错 → 50% 薄弱
+  const list1 = answerIn(svc, sid, "g1", 4, 4, 1200);
+  // g2：7 对 1 错 → 88% 良好
+  answerIn(svc, sid, "g2", 7, 1, 1300);
+  // g3：5 对 3 错 → 63% 需巩固
+  answerIn(svc, sid, "g3", 5, 3, 1400);
+
+  a = svc.chapterAnalysis(sid);
+  const by = {};
+  a.chapters.forEach(function (x) { by[x.id] = x; });
+  const covered = function (list, n) { return Math.min(n, list.length); };
+
+  assert.equal(by.g4.status, "weak");
+  assert.equal(by.g4.attempts, 8);
+  assert.equal(by.g4.correct, 0);
+  assert.equal(by.g4.accuracy, 0);
+  assert.equal(by.g4.wrong, covered(list4, 8));
+  assert.equal(by.g4.wrongIds.length, covered(list4, 8));
+  assert.equal(by.g4.covered, covered(list4, 8));
+
+  assert.equal(by.g1.status, "weak");
+  assert.equal(by.g1.attempts, 8);
+  assert.equal(by.g1.correct, 4);
+  assert.equal(by.g1.accuracy, 50);
+  assert.equal(by.g1.wrong, 4);
+  assert.equal(by.g1.covered, covered(list1, 8));
+
+  assert.equal(by.g2.status, "good");
+  assert.equal(by.g2.accuracy, 88);
+  assert.equal(by.g2.attempts, 8);
+  assert.equal(by.g2.wrong, 1);
+
+  assert.equal(by.g3.status, "watch");
+  assert.equal(by.g3.accuracy, 63, "5/8 = 62.5% 四舍五入为 63");
+  assert.equal(by.g3.attempts, 8);
+  assert.equal(by.g3.wrong, 3);
+
+  ["g5", "g6", "g7", "g8"].forEach(function (cid) {
+    assert.equal(by[cid].status, "empty", cid + " 未作答应为 empty");
+    assert.equal(by[cid].attempts, 0);
+  });
+
+  // 汇总口径
+  const sumAttempts = a.chapters.reduce(function (x, c) { return x + c.attempts; }, 0);
+  const sumCorrect = a.chapters.reduce(function (x, c) { return x + c.correct; }, 0);
+  const sumWrong = a.chapters.reduce(function (x, c) { return x + c.wrong; }, 0);
+  const sumCovered = a.chapters.reduce(function (x, c) { return x + c.covered; }, 0);
+  const sumTotal = a.chapters.reduce(function (x, c) { return x + c.total; }, 0);
+  assert.equal(a.attempts, sumAttempts);
+  assert.equal(a.attempts, 32);
+  assert.equal(a.correct, sumCorrect);
+  assert.equal(a.correct, 16);
+  assert.equal(a.accuracy, Math.round((16 / 32) * 100));
+  assert.equal(a.accuracy, 50);
+  assert.equal(a.wrong, sumWrong);
+  assert.equal(a.wrongOpen, sumWrong, "本章错题全为客观题且在错题本内");
+  assert.equal(a.covered, sumCovered);
+  assert.equal(a.total, sumTotal);
+  assert.equal(a.hasRecords, true);
+  assert.equal(a.sampleEnough, true);
+  assert.deepEqual(clone(a.weak).sort(), ["g1", "g4"]);
+
+  // 错题在册核对：每章 wrongIds 都真实在错题本内，且属于该章客观题
+  const wrongBook = svc.getWrong();
+  a.chapters.forEach(function (c) {
+    assert.equal(c.wrong, c.wrongIds.length);
+    c.wrongIds.forEach(function (id) {
+      const q = CCAA.BANK[sid].questions.filter(function (x) { return x.id === id; })[0];
+      assert.ok(q && q.chapter === c.id && E.isObjective(q), c.id + " 错题归属");
+      assert.ok(wrongBook[id], c.id + " 错题应在错题本内");
+    });
+  });
+
+  // 重练答对后移出错题本，错题数与状态随之变化
+  const firstWrong = by.g1.wrongIds[0];
+  const firstQ = CCAA.BANK[sid].questions.filter(function (x) { return x.id === firstWrong; })[0];
+  svc.recordPracticeResult(firstQ, true, 1500);
+  const a2 = svc.chapterAnalysis(sid);
+  const g1b = a2.chapters.filter(function (x) { return x.id === "g1"; })[0];
+  assert.equal(g1b.wrong, by.g1.wrong - 1, "答对一次即移出，错题数 -1");
+  assert.equal(g1b.wrongIds.indexOf(firstWrong), -1);
+  assert.equal(g1b.attempts, by.g1.attempts + 1, "作答次数照常累计");
+  assert.equal(g1b.correct, by.g1.correct + 1);
+  assert.equal(a2.wrongOpen, a.wrongOpen - 1);
+
+  // 其他科目不受影响
+  const other = svc.chapterAnalysis("isms");
+  assert.equal(other.hasRecords, false);
+  assert.equal(other.attempts, 0);
+  other.chapters.forEach(function (c) { assert.equal(c.status, "empty"); });
+});
+
+s14.test("判定边界：60% 为需巩固、80% 为良好、样本 7 次不判定；错题不混入主观题", function () {
+  const sid = "qms";
+  const chs = CCAA.SUBJECT_MAP[sid].chapters.map(function (c) { return c.id; });
+  // 60% (6 对 4 错) → watch；70% (7/3) → watch；80% (8/2) → good；50% (5/5) → weak
+  {
+    const env = makeEnv(1760000000000);
+    const svc = env.svc;
+    answerIn(svc, sid, chs[0], 6, 4, 1000);
+    answerIn(svc, sid, chs[1], 7, 3, 1000);
+    answerIn(svc, sid, chs[2], 8, 2, 1000);
+    answerIn(svc, sid, chs[3], 5, 5, 1000);
+    const a = svc.chapterAnalysis(sid);
+    const st = {};
+    a.chapters.forEach(function (c) { st[c.id] = c; });
+    assert.equal(st[chs[0]].accuracy, 60);
+    assert.equal(st[chs[0]].status, "watch", "恰好 60% 属需巩固区间");
+    assert.equal(st[chs[1]].accuracy, 70);
+    assert.equal(st[chs[1]].status, "watch");
+    assert.equal(st[chs[2]].accuracy, 80);
+    assert.equal(st[chs[2]].status, "good", "80% 起为良好");
+    assert.equal(st[chs[3]].accuracy, 50);
+    assert.equal(st[chs[3]].status, "weak");
+    assert.deepEqual(clone(a.weak), [chs[3]]);
+  }
+  // 7 次全对：正确率 100% 但样本不足 → low
+  {
+    const env = makeEnv(1760000000000);
+    const svc = env.svc;
+    answerIn(svc, sid, chs[4], 7, 0, 1000);
+    const r = svc.chapterAnalysis(sid).chapters.filter(function (c) { return c.id === chs[4]; })[0];
+    assert.equal(r.attempts, 7);
+    assert.equal(r.accuracy, 100);
+    assert.equal(r.status, "low");
+  }
+  // 混合主观题作答：不进入薄弱分析的客观题口径；主观题错题不计入章节 wrong
+  {
+    const env = makeEnv(1760000000000);
+    const svc = env.svc;
+    const subjQ = CCAA.BANK[sid].questions.filter(function (q) { return q.chapter === chs[5] && E.isSubjective(q); })[0];
+    assert.ok(subjQ, "该章应有主观题");
+    svc.recordSubjectivePractice(subjQ, false, 1000);
+    const a = svc.chapterAnalysis(sid);
+    const r = a.chapters.filter(function (c) { return c.id === chs[5]; })[0];
+    assert.equal(r.attempts, 0, "主观题不计入客观题样本量");
+    assert.equal(r.total, objIn(sid, chs[5]).length, "total 仅为客观题数");
+    assert.ok(r.totalAll > r.total, "totalAll 含主观题");
+    assert.equal(r.wrong, 0, "章节错题只统计客观题");
+    assert.equal(r.status, "empty");
+    assert.equal(a.wrongOpen, 0, "错题本里的主观题不计入客观题待巩固");
+  }
+});
+
+/* ═══════════════════════ 15. 模拟审核案例 ═══════════════════════ */
+
+const s15 = suite("15. 每章前端 / 研发模拟审核案例（事实 / 证据 / 判断 / 追查）");
+const CASE_FIELDS = ["facts", "evidence", "judgment", "followup"];
+
+s15.test("37 章每章都有案例，字段、条数与字数达标，且无禁止词", function () {
+  const cases = CCAA.CASES;
+  assert.ok(cases && typeof cases === "object", "应加载 CCAA.CASES");
+  const ids = [];
+  CCAA.SUBJECTS.forEach(function (s) { s.chapters.forEach(function (c) { ids.push(c.id); }); });
+  assert.equal(ids.length, 37);
+  assert.equal(Object.keys(cases).length, 37, "案例应恰好覆盖 37 章");
+  const titles = new Set();
+  ids.forEach(function (id) {
+    const cs = cases[id];
+    assert.ok(cs && typeof cs === "object", id + " 缺少案例");
+    assert.deepEqual(Object.keys(cs).sort(), ["evidence", "facts", "followup", "judgment", "scene", "title"], id + " 字段");
+    assert.ok(typeof cs.title === "string" && cs.title.trim().length >= 4, id + " title 过短");
+    assert.ok(!titles.has(cs.title), id + " 案例标题不得与其他章重复");
+    titles.add(cs.title);
+    assert.ok(typeof cs.scene === "string" && cs.scene.trim().length >= 20, id + " scene 场景需 ≥ 20 字");
+    const all = [];
+    CASE_FIELDS.forEach(function (f) {
+      const arr = cs[f];
+      assert.ok(Array.isArray(arr) && arr.length >= 2 && arr.length <= 4, id + " " + f + " 应为 2–4 条");
+      arr.forEach(function (x, i) {
+        assert.ok(typeof x === "string" && x.trim().length >= 8, id + " " + f + "[" + i + "] 需 ≥ 8 字");
+        assert.equal(x, x.trim(), id + " " + f + "[" + i + "] 首尾不应有空白");
+        all.push(x.trim());
+      });
+      assert.equal(new Set(arr.map(function (x) { return x.trim(); })).size, arr.length, id + " " + f + " 条目不应重复");
+    });
+    assert.equal(new Set(all).size, all.length, id + " 案例各条内容不应互相复制");
+    const blob = JSON.stringify(cs);
+    assert.ok(!/真题|押题|保过|包过|原题/.test(blob), id + " 案例出现禁止词");
+    assert.ok(!/<script|javascript:|onerror=/i.test(blob), id + " 案例出现可疑脚本片段");
+  });
+  // 全局标题唯一
+  assert.equal(titles.size, 37, "37 章案例标题应各不相同");
+});
+
+/* ═══════════════════════ 16. 薄弱分析视图接入 ═══════════════════════ */
+
+const s16 = suite("16. 薄弱分析视图、数据与首页入口接入");
+
+s16.test("index.html 先加载题库与案例，再加载 ui → 视图；view-weak 已接入且只用安全 DOM API", function () {
+  const html = readText("index.html");
+  const scripts = [];
+  const re = /<script src="([^"]+)"><\/script>/g;
+  let m;
+  while ((m = re.exec(html))) scripts.push(m[1]);
+  const at = function (f) { return scripts.indexOf(f); };
+  assert.ok(at("data/questions-general.js") !== -1 && at("data/cases.js") !== -1);
+  assert.ok(at("data/questions-isms.js") < at("data/cases.js"), "案例应在五个题库之后加载");
+  assert.ok(at("data/cases.js") < at("assets/js/ui.js"), "案例数据应在逻辑层之前加载");
+  assert.ok(at("assets/js/ui.js") < at("assets/js/view-weak.js"));
+  assert.ok(at("assets/js/view-exam.js") < at("assets/js/view-weak.js"), "view-weak 在视图层最后");
+  const weak = readText("assets/js/view-weak.js");
+  assert.ok(/CCAA\.views\.weak\s*=/.test(weak), "应注册 CCAA.views.weak");
+  assert.ok(!/\.innerHTML\s*=/.test(weak), "view-weak 不得写 innerHTML");
+  assert.ok(!/insertAdjacentHTML|outerHTML\s*=|document\.write\s*\(/.test(weak));
+  // 首页快捷入口含薄弱分析（5 项）
+  const home = readText("assets/js/view-home.js");
+  assert.ok(/href:\s*"#\/weak"/.test(home), "首页应有 #/weak 入口");
+  // 固定卷相关样式与薄弱分析样式已落盘
+  const css = readText("assets/css/style.css");
+  [".paper-picks", ".paper-pick", ".paper-pick.is-active", ".chip-paper", ".paper-switch", ".weak-chapter", ".weak-case", ".case-grid", ".weak-status", ".ws-weak"].forEach(function (sel) {
+    assert.ok(css.indexOf(sel) !== -1, "style.css 缺少样式 " + sel);
+  });
+  assert.ok(/@media \(max-width: 720px\)[\s\S]*\.paper-picks/.test(css), "固定卷选择应有移动端适配");
+  assert.ok(/@media \(max-width: 720px\)[\s\S]*\.case-grid/.test(css), "案例区应有移动端适配");
+});
+
+s16.test("薄弱分析链接：针对练习、错题重练与回读讲义参数正确，能在题库中真实抽到题", function () {
+  const env = makeEnv(1760000000000);
+  const svc = env.svc;
+  const sid = "itsms";
+  const cid = CCAA.SUBJECT_MAP[sid].chapters[0].id;
+  // 前 4 题答错、后 4 题答对：8 次样本、正确率 50%、错题本保留 4 题，构成薄弱章节
+  const list = objIn(sid, cid);
+  assert.ok(list.length >= 8, "该章应至少有 8 道客观题");
+  for (let k = 0; k < 4; k++) svc.recordPracticeResult(list[k], false, 1000);
+  for (let k = 4; k < 8; k++) svc.recordPracticeResult(list[k], true, 1000);
+  const a = svc.chapterAnalysis(sid);
+  const row = a.chapters.filter(function (c) { return c.id === cid; })[0];
+  assert.equal(row.status, "weak");
+  // 针对练习：本科本章 10 题
+  const built = svc.buildPractice({ subject: sid, chapters: [cid], count: 10, order: "smart" });
+  assert.equal(built.questions.length, 10);
+  assert.equal(built.questions.every(function (q) { return q.subject === sid && q.chapter === cid; }), true, "针对练习只抽本章题");
+  // 错题重练：ids 模式只取本章错题，题数与分析一致
+  const ids = row.wrongIds;
+  assert.equal(ids.length, 4);
+  const wrongBuilt = svc.buildPractice({ mode: "ids", ids: ids, subject: sid, count: 0 });
+  assert.equal(wrongBuilt.questions.length, ids.length);
+  assert.equal(wrongBuilt.questions.every(function (q) { return ids.indexOf(q.id) !== -1 && q.chapter === cid; }), true);
+  // 回读讲义：学习页所需章节存在
+  assert.ok(CCAA.LEARN[sid].chapters.some(function (c) { return c.id === cid; }), "回读讲义目标章节应存在");
+  // 薄弱章节连练（多章）
+  const a2 = svc.chapterAnalysis("general");
+  assert.equal(a2.chapters.every(function (c) { return c.attempts === 0; }), true);
+});
+
 /* ───────────────────────── 执行 ───────────────────────── */
 
-const results = [s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12].map(function (s) { return s.run(); });
+const results = [s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16].map(function (s) { return s.run(); });
 const ok = finish(results);
 console.log("测试脚本：" + path.relative(process.cwd(), path.join(ROOT, "tests/run-tests.mjs")) + "（node tests/run-tests.mjs 可重复运行）");
 if (!ok) process.exitCode = 1;

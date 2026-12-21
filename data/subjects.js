@@ -21,6 +21,10 @@
     recommendScore: 80,
     examMinutes: 120,
     drillStreak: 2,
+    weakMinSample: 8,
+    weakAccuracy: 60,
+    weakWatch: 80,
+    fixedPapersPerSubject: 5,
     totalWeeks: 16,
     studyDaysPerWeek: 5,
     maxImportBytes: 2 * 1024 * 1024
@@ -50,13 +54,13 @@
   }
 
   /*
-   * 题库规模约定（每科 = 一份完整卷 + 额外练习题，练习可从全库抽取）：
-   *   general 70 = 卷 62 + 8    (S34 M22 J12 E2)
-   *   itsms   64 = 卷 56 + 8    (S34 M12 J12 E2 C4)
-   *   qms     64 = 卷 56 + 8    (S34 M12 J12 E2 C4)
-   *   mgmt    57 = 卷 48 + 9    (S35 M18 E3 I1)
-   *   isms    64 = 卷 56 + 8    (S34 M12 J12 E2 C4)
-   * 合计 319 题（≥ 278）。完整卷的题号、顺序写在各自题库的 paper 数组里。
+   * 题库规模约定（每科 = 5 套固定卷 + 额外练习题；练习可从全库抽取）：
+   *   general 336 = 5×62 固定卷 310 + 额外 26  (S164 M108 J52 E12)
+   *   itsms   306 = 5×56 固定卷 280 + 额外 26  (S158 M55 J55 E12 C26)
+   *   qms     306 = 5×56 固定卷 280 + 额外 26  (S158 M55 J55 E12 C26)
+   *   mgmt    264 = 5×48 固定卷 240 + 额外 24  (S162 M84 E12 I6)
+   *   isms    306 = 5×56 固定卷 280 + 额外 26  (S158 M55 J55 E12 C26)
+   * 合计 1518 题（≥ 1500）。固定卷数组写在各自题库的 papers 里（papers[0] 兼容旧字段 paper）。
    */
   CCAA.SUBJECTS = [
     {
@@ -72,7 +76,7 @@
       weeks: [1, 2, 3],
       batch: 1,
       accent: "#4755df",
-      bank: { total: 70, single: 34, multi: 22, judge: 12, essay: 2, case: 0, integrated: 0 },
+      bank: { total: 336, single: 164, multi: 108, judge: 52, essay: 12, case: 0, integrated: 0 },
       blueprint: bp(30, 20, 10, 2, 0, 0),
       chapters: [
         { id: "g1", title: "合格评定基本概念与术语", syllabus: "3.1.1–3.1.2" },
@@ -98,7 +102,7 @@
       weeks: [4, 5, 6],
       batch: 1,
       accent: "#0c8f7d",
-      bank: { total: 64, single: 34, multi: 12, judge: 12, essay: 2, case: 4, integrated: 0 },
+      bank: { total: 306, single: 158, multi: 55, judge: 55, essay: 12, case: 26, integrated: 0 },
       blueprint: bp(30, 10, 10, 2, 4, 0),
       chapters: [
         { id: "i1", title: "ISO/IEC 20000 系列标准族与相关标准", syllabus: "3.1" },
@@ -122,7 +126,7 @@
       weeks: [7, 8, 9],
       batch: 1,
       accent: "#d9821b",
-      bank: { total: 64, single: 34, multi: 12, judge: 12, essay: 2, case: 4, integrated: 0 },
+      bank: { total: 306, single: 158, multi: 55, judge: 55, essay: 12, case: 26, integrated: 0 },
       blueprint: bp(30, 10, 10, 2, 4, 0),
       chapters: [
         { id: "q1", title: "质量管理基本概念、原则与标准族", syllabus: "3.1 a–c、f、g" },
@@ -147,7 +151,7 @@
       weeks: [10, 11, 12],
       batch: 1,
       accent: "#7c5cd6",
-      bank: { total: 57, single: 35, multi: 18, judge: 0, essay: 3, case: 0, integrated: 1 },
+      bank: { total: 264, single: 162, multi: 84, judge: 0, essay: 12, case: 0, integrated: 6 },
       blueprint: bp(30, 15, 0, 2, 0, 1),
       chapters: [
         { id: "m1", title: "管理学基础", syllabus: "3.1.1" },
@@ -174,7 +178,7 @@
       weeks: [15, 16],
       batch: 2,
       accent: "#2b7fd4",
-      bank: { total: 64, single: 34, multi: 12, judge: 12, essay: 2, case: 4, integrated: 0 },
+      bank: { total: 306, single: 158, multi: 55, judge: 55, essay: 12, case: 26, integrated: 0 },
       blueprint: bp(30, 10, 10, 2, 4, 0),
       chapters: [
         { id: "s1", title: "ISO/IEC 27000 系列与概述和词汇", syllabus: "3.1 a、h、i" },

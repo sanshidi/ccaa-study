@@ -356,7 +356,7 @@ async function main() {
     check(homeNew.checks === 6 && homeNew.ring, "本周进度卡含精细进度环与 6 次打卡状态", JSON.stringify({ checks: homeNew.checks, ring: homeNew.ring }));
     check(homeNew.dateOk, "首行显示真实日期", homeNew.date);
     check(homeNew.courseRows === 5 && homeNew.courseIcons === 5, "五科课程清单齐全且各有定制双色线图标", JSON.stringify({ rows: homeNew.courseRows, icons: homeNew.courseIcons }));
-    check(homeNew.quickLinks === 4, "右侧含复盘与快捷操作入口", String(homeNew.quickLinks));
+    check(homeNew.quickLinks === 5, "右侧含复盘与快捷操作入口（5 项，含薄弱分析）", String(homeNew.quickLinks));
     check(!!homeNew.ringText && Math.abs(homeNew.ringText.dx) <= 1 && Math.abs(homeNew.ringText.dy) <= 2, "进度环数字在圆心水平垂直居中", JSON.stringify(homeNew.ringText));
     check(!!homeNew.rightCols && new Set(homeNew.rightCols.left).size === 1 && Math.max(...homeNew.rightCols.width) - Math.min(...homeNew.rightCols.width) <= 1, "上下两排右侧卡片同宽且左对齐", JSON.stringify(homeNew.rightCols));
     check(homeNew.titles.courses === "五科课程" && homeNew.titles.steps === "今日任务" && homeNew.titles.quick === "复盘与快捷" && homeNew.titles.recent === "近期记录", "首页卡片用直白标题替代说明性口号", JSON.stringify(homeNew.titles));
@@ -687,6 +687,318 @@ async function main() {
     check(d.badResponses.length === 0, "桌面端全程无失败请求", d.badResponses.slice(0, 4).join(" ; "));
     await closePage(p);
 
+    /* ═══════════ E. 固定卷 / 卷号贯穿 / 旧记录 / 薄弱分析与审核案例 ═══════════ */
+    group("E. 固定卷 25 套 / 卷号贯穿 / 旧记录 / 薄弱分析与审核案例（1280×900）");
+    const w = await newPage();
+    await load(w, base + "/");
+    await evaluate(w, "localStorage.clear()");
+    await load(w, base + "/?fresh=1");
+
+    // 首页快捷入口
+    const eHome = await evaluate(w, `(() => {
+      const links = Array.from(document.querySelectorAll('.quick-link')).map(a => ({ href: a.getAttribute('href'), text: a.textContent.replace(/\\s+/g, ' ').trim() }));
+      return { n: links.length, links };
+    })()`);
+    check(eHome.n === 5 && eHome.links.some(l => l.href === "#/weak" && l.text.indexOf("薄弱分析") !== -1), "首页快捷区 5 项且含「薄弱分析」入口", JSON.stringify(eHome.links));
+
+    // 模拟考试首页：五科 × 5 套固定卷选择器
+    await nav(w, "#/exam", "document.querySelectorAll('.paper-pick').length === 25", "模拟考试首页固定卷选择");
+    const picks = await evaluate(w, `(() => {
+      const cards = Array.from(document.querySelectorAll('.exam-subject'));
+      const out = cards.map(c => {
+        const picks = Array.from(c.querySelectorAll('.paper-pick'));
+        return {
+          name: (c.querySelector('.exam-subject-name') || {}).textContent || '',
+          meta: (c.querySelector('.exam-subject-meta') || {}).textContent || '',
+          n: picks.length,
+          titles: picks.map(a => (a.querySelector('.paper-pick-main strong') || {}).textContent || ''),
+          states: picks.map(a => (a.querySelector('.paper-pick-main span') || {}).textContent || ''),
+          hrefs: picks.map(a => a.getAttribute('href') || ''),
+          active: picks.filter(a => a.classList.contains('is-active')).length
+        };
+      });
+      return { cards: out, total: document.querySelectorAll('.paper-pick').length };
+    })()`);
+    check(picks.cards.length === 5 && picks.total === 25 && picks.cards.every(c => c.n === 5), "五科各 5 套固定卷选择器，共 25 套", JSON.stringify({ cards: picks.cards.length, total: picks.total, n: picks.cards.map(c => c.n) }));
+    check(picks.cards.every(c => c.titles.join(",") === "固定卷 1,固定卷 2,固定卷 3,固定卷 4,固定卷 5"), "每科固定卷按 1–5 连续编号", picks.cards.map(c => c.titles.join("/")).join(" | "));
+    check(picks.cards.every(c => c.states.every(t => /题 · 未考$/.test(t))) && picks.cards.every(c => c.active === 0), "未考固定卷标注题量与「未考」，无进行中高亮", JSON.stringify(picks.cards[0].states));
+    check(picks.cards[2].name.indexOf("质量管理") !== -1 && picks.cards[2].hrefs.join(",") === [1, 2, 3, 4, 5].map(n => "#/exam/intro?subject=qms&paper=" + n).join(","), "固定卷入口带科目与卷号直达对应考前说明", picks.cards[2].hrefs.join(","));
+    check(/固定卷 5 套 × 62 题/.test(picks.cards[0].meta), "科目卡标注固定卷 5 套与每卷题数", picks.cards[0].meta);
+    await shot(w, "desktop-exam-papers");
+
+    // 非法卷号空态
+    await nav(w, "#/exam/intro?subject=qms&paper=9", "document.querySelector('#main') && document.querySelector('#main').innerText.indexOf('没有找到') !== -1", "非法卷号空态");
+    const badPaper = await evaluate(w, "({ text: document.querySelector('#main').innerText.replace(/\\s+/g,' '), start: !!document.querySelector('#exam-start') })");
+    check(/没有找到固定卷 9/.test(badPaper.text) && badPaper.start === false, "非法卷号 9 显示空态且不能开考", badPaper.text.slice(0, 90));
+
+    // 固定卷 3 考前说明
+    await nav(w, "#/exam/intro?subject=qms&paper=3", "!!document.querySelector('#exam-start')", "固定卷 3 考前说明");
+    const intro3 = await evaluate(w, `(() => ({
+      title: document.title,
+      crumbs: (document.querySelector('.breadcrumb') || {}).innerText || '',
+      eyebrow: (document.querySelector('.page-head .eyebrow') || {}).textContent || '',
+      start: document.querySelector('#exam-start').textContent.replace(/\\s+/g, ' ').trim(),
+      chips: Array.from(document.querySelectorAll('.paper-switch .pick-chip')).map(a => ({ t: a.textContent.trim(), on: a.classList.contains('is-on'), href: a.getAttribute('href') })),
+      facts: Array.from(document.querySelectorAll('.intro-fact')).map(e => e.innerText.replace(/\\s+/g, ' ').trim()),
+      text: document.querySelector('#main').innerText.replace(/\\s+/g, ' ')
+    }))()`);
+    check(intro3.eyebrow.indexOf("固定卷 3 / 5") !== -1 && intro3.facts.some(t => /固定卷\s*3 \/ 5/.test(t)) && intro3.title.indexOf("固定卷 3") !== -1, "考前说明与页面标题标注固定卷 3 / 5", JSON.stringify({ eyebrow: intro3.eyebrow, facts: intro3.facts, title: intro3.title }));
+    check(intro3.start.indexOf("开始固定卷 3") !== -1, "开始按钮写明「开始固定卷 3」", intro3.start);
+    check(intro3.chips.length === 5 && intro3.chips[2].on && intro3.chips[2].t === "固定卷 3" && intro3.chips[2].href === "#/exam/intro?subject=qms&paper=3" && intro3.chips.filter(c => c.on).length === 1, "考前说明可在 5 套固定卷间切换且仅当前卷高亮", JSON.stringify(intro3.chips));
+    check(/固定卷 3/.test(intro3.crumbs) && intro3.text.indexOf("56 题") !== -1, "面包屑含固定卷 3，试卷结构按本卷 56 题", intro3.crumbs.replace(/\s+/g, " "));
+    await shot(w, "desktop-exam-intro-paper3");
+
+    // 开考固定卷 3 → 作答 → 刷新续考 → 交卷
+    await evaluate(w, "document.querySelector('#exam-start').click()");
+    await waitFor(w, "location.hash === '#/exam/run' && !!document.querySelector('#exam-timer-text') && !!document.querySelector('.exam-top-name')", "进入固定卷 3 考试");
+    await sleep(320);
+    const run3 = await evaluate(w, `(() => {
+      const s = CCAA.services.getActiveSession();
+      const b = CCAA.BANK.qms, ids = b.papers[2].questions;
+      const first = b.questions.filter(x => x.id === ids[0])[0];
+      const stem = (document.querySelector('.exam-main .q-stem') || {}).textContent || '';
+      return {
+        top: (document.querySelector('.exam-top-name') || {}).textContent || '', title: document.title,
+        paperNo: s.paperNo, paperId: s.paperId, paperTitle: s.paperTitle, len: s.paper.length,
+        cells: document.querySelectorAll('.sheet-cell').length,
+        count: (document.querySelector('#exam-count') || {}).textContent || '',
+        firstOk: stem === first.stem
+      };
+    })()`);
+    check(run3.paperNo === 3 && run3.paperId === "qms-p3" && run3.paperTitle === "固定卷 3" && run3.len === 56, "开考会话记录固定卷 3（56 题）", JSON.stringify({ paperNo: run3.paperNo, paperId: run3.paperId, len: run3.len }));
+    check(run3.top.indexOf("固定卷 3") !== -1 && run3.title.indexOf("固定卷 3") !== -1, "考试页顶栏与标题显示固定卷 3", run3.top + " | " + run3.title);
+    check(run3.firstOk && run3.cells === 56 && run3.count.indexOf("已答 0 / 56") !== -1, "卷面题目来自固定卷 3，答题卡 56 格", JSON.stringify({ firstOk: run3.firstOk, cells: run3.cells, count: run3.count }));
+    await evaluate(w, "document.querySelector('.exam-main .opt').click()");
+    await waitFor(w, "document.querySelector('#exam-count').textContent.indexOf('已答 1 / 56') !== -1", "固定卷 3 作答计数");
+    await w.cdp.send("Page.reload");
+    await waitFor(w, "location.hash === '#/exam/run' && !!document.querySelector('#exam-timer-text') && !!document.querySelector('.exam-top-name') && document.querySelector('#exam-count').textContent.indexOf('已答 1 / 56') !== -1", "刷新续考固定卷 3", 10000);
+    await sleep(280);
+    const resume3 = await evaluate(w, "({ top: document.querySelector('.exam-top-name').textContent, hash: location.hash, s: (() => { const s = CCAA.services.getActiveSession(); return { no: s.paperNo, id: s.paperId }; })() })");
+    check(resume3.top.indexOf("固定卷 3") !== -1 && resume3.s.no === 3 && resume3.s.id === "qms-p3", "刷新后续考仍为固定卷 3", JSON.stringify(resume3));
+    await evaluate(w, "document.querySelector('#exam-submit').click()");
+    await waitFor(w, "!!document.querySelector('#exam-submit-ok')", "固定卷 3 交卷确认");
+    await evaluate(w, "document.querySelector('#exam-submit-ok').click()");
+    await waitFor(w, "location.hash.indexOf('#/exam/result') === 0 && !!document.querySelector('.result-title')", "固定卷 3 成绩页");
+    await sleep(300);
+    const res3 = await evaluate(w, `(() => {
+      const rec = CCAA.services.listExams()[0];
+      return {
+        title: (document.querySelector('.result-title') || {}).textContent || '',
+        meta: (document.querySelector('.result-meta') || {}).textContent || '',
+        sa: document.querySelectorAll('.sa-card').length,
+        rec: { no: rec.paperNo, id: rec.paperId, title: rec.paperTitle, subject: rec.subject },
+        label: CCAA.services.paperLabel(rec)
+      };
+    })()`);
+    check(/固定卷 3/.test(res3.title) && res3.title.indexOf("成绩") !== -1 && /固定卷 3/.test(res3.meta), "成绩页标题与信息栏标注固定卷 3", res3.title + " | " + res3.meta.slice(0, 70));
+    check(res3.rec.no === 3 && res3.rec.id === "qms-p3" && res3.rec.title === "固定卷 3" && res3.label === "固定卷 3", "交卷记录保存卷号 / 卷 ID / 卷标题", JSON.stringify(res3.rec));
+    check(res3.sa === 6, "固定卷 3 有 6 道主观题待自评（2 问答 + 4 案例）", String(res3.sa));
+    await shot(w, "desktop-exam-result-paper3");
+
+    // 回到考试首页：固定卷 3 标注「已考 1 次」，无进行中高亮
+    await nav(w, "#/exam", "document.querySelectorAll('.paper-pick').length === 25", "交卷后考试首页");
+    const afterPick = await evaluate(w, `(() => {
+      const card = Array.from(document.querySelectorAll('.exam-subject')).filter(c => ((c.querySelector('.exam-subject-name') || {}).textContent || '').indexOf('质量管理') !== -1)[0];
+      const picks = Array.from(card.querySelectorAll('.paper-pick'));
+      return { states: picks.map(a => (a.querySelector('.paper-pick-main span') || {}).textContent || ''), active: picks.filter(a => a.classList.contains('is-active')).length, href3: picks[2].getAttribute('href') };
+    })()`);
+    check(afterPick.states[2].indexOf("已考 1 次") !== -1 && afterPick.states[0].indexOf("未考") !== -1 && afterPick.active === 0 && afterPick.href3 === "#/exam/intro?subject=qms&paper=3", "考试首页按卷统计：固定卷 3 已考 1 次，其余未考", JSON.stringify(afterPick));
+
+    // 历史记录：固定卷 3 标签
+    await nav(w, "#/history", "document.querySelectorAll('.history-row').length === 1", "固定卷历史记录");
+    const hist3 = await evaluate(w, "({ chips: Array.from(document.querySelectorAll('.history-row .chip-paper')).map(e => e.textContent), title: (document.querySelector('.history-row-title') || {}).innerText || '', text: document.querySelector('#main').innerText.replace(/\\s+/g, ' ') })");
+    check(hist3.chips.length === 1 && hist3.chips[0] === "固定卷 3" && hist3.title.indexOf("固定卷 3") !== -1, "历史记录行显示「固定卷 3」", JSON.stringify(hist3.chips));
+    await shot(w, "desktop-history-paper3");
+
+    // 备份导出含卷号
+    await nav(w, "#/data", "!!document.querySelector('#export-text')", "固定卷数据备份");
+    await evaluate(w, "document.querySelector('#export-copy').click()");
+    await waitFor(w, "document.querySelector('#export-text').value.length > 50", "生成含固定卷的备份文本");
+    const exp3 = await evaluate(w, "JSON.parse(document.querySelector('#export-text').value)");
+    const expExam = exp3 && exp3.data && exp3.data.exams && exp3.data.exams[0];
+    check(!!expExam && expExam.paperNo === 3 && expExam.paperId === "qms-p3" && expExam.paperTitle === "固定卷 3", "备份 JSON 中考试记录带卷号 / 卷 ID / 卷标题", JSON.stringify({ no: expExam && expExam.paperNo, id: expExam && expExam.paperId }));
+
+    // 旧记录兼容：注入一条没有卷号的旧版记录 → 历史显示「旧版整卷」，成绩页可正常打开复盘
+    const legacyInfo = await evaluate(w, `(() => {
+      const key = "ccaa-study:v1:exams";
+      const arr = JSON.parse(localStorage.getItem(key) || "[]");
+      const src = arr[0];
+      const legacy = JSON.parse(JSON.stringify(src));
+      delete legacy.paperNo; delete legacy.paperId; delete legacy.paperTitle;
+      legacy.id = "ex-legacy-browser";
+      legacy.submittedAt = src.submittedAt - 1500;
+      legacy.startedAt = src.startedAt - 1500;
+      legacy.endAt = src.endAt - 1500;
+      arr.push(legacy);
+      localStorage.setItem(key, JSON.stringify(arr));
+      return { count: arr.length, id: legacy.id };
+    })()`);
+    check(legacyInfo.count === 2, "本机写入一条无卷号的旧版考试记录", JSON.stringify(legacyInfo));
+    await w.cdp.send("Page.reload");
+    await waitFor(w, "document.querySelector('#main') && document.querySelector('#main').children.length > 0 && !document.querySelector('.boot') && location.hash.indexOf('#/data') === 0", "重载数据页", 10000);
+    await nav(w, "#/history", "document.querySelectorAll('.history-row').length === 2", "含旧记录的历史");
+    const histOld = await evaluate(w, "Array.from(document.querySelectorAll('.history-row .chip-paper')).map(e => e.textContent)");
+    check(histOld.length === 2 && histOld.indexOf("固定卷 3") !== -1 && histOld.indexOf("旧版整卷") !== -1, "历史记录区分「固定卷 3」与「旧版整卷」", JSON.stringify(histOld));
+    await nav(w, "#/exam/result?id=ex-legacy-browser", "!!document.querySelector('.result-title')", "旧版记录成绩页");
+    await sleep(250);
+    const oldRes = await evaluate(w, `(() => {
+      const rec = CCAA.services.getExam('ex-legacy-browser');
+      return {
+        title: (document.querySelector('.result-title') || {}).textContent || '',
+        meta: (document.querySelector('.result-meta') || {}).textContent || '',
+        review: document.querySelectorAll('.review-q, .review-item').length,
+        no: rec.paperNo, label: CCAA.services.paperLabel(rec), verdict: (document.querySelector('.result-verdict') || {}).innerText || ''
+      };
+    })()`);
+    check(oldRes.no === null && oldRes.label === "旧版整卷" && /旧版整卷/.test(oldRes.title) && /旧版整卷/.test(oldRes.meta), "旧版记录成绩页标题与信息栏标为「旧版整卷」", oldRes.title + " | " + oldRes.meta.slice(0, 70));
+    check(oldRes.review > 0 && /待自评|未自评|暂不判定|还差/.test(oldRes.verdict), "旧版记录仍可逐题复盘与自评", JSON.stringify({ review: oldRes.review, verdict: oldRes.verdict.replace(/\s+/g, " ").slice(0, 60) }));
+    await shot(w, "desktop-result-legacy");
+
+    // 薄弱分析：空态（新标签清理后的状态已被上面 qms 记录？——此处直接看 none 记录科目 general 的空态）
+    await nav(w, "#/weak?subject=general", "!!document.querySelector('.weak-page')", "薄弱分析空态");
+    const weakEmpty = await evaluate(w, `(() => {
+      const tabs = Array.from(document.querySelectorAll('.weak-tab')).map(a => ({ sub: a.dataset.subject, on: a.classList.contains('is-on'), href: a.getAttribute('href'), text: a.textContent.replace(/\\s+/g, ' ').trim() }));
+      const empty = document.querySelector('.weak-empty');
+      const cards = Array.from(document.querySelectorAll('.weak-chapter'));
+      const first = cards[0];
+      const cases = first ? Array.from(first.querySelectorAll('.case-block')).map(b => ({
+        label: (b.querySelector('.case-label') || {}).textContent.trim(),
+        n: b.querySelectorAll('li').length,
+        minLen: Math.min(...Array.from(b.querySelectorAll('li')).map(li => li.textContent.trim().length))
+      })) : [];
+      return {
+        tabs,
+        emptyTitle: empty ? (empty.querySelector('.empty-title') || {}).textContent || '' : '',
+        emptyText: empty ? (empty.querySelector('.empty-text') || {}).textContent || '' : '',
+        emptyLinks: empty ? Array.from(empty.querySelectorAll('a')).map(a => a.getAttribute('href')) : [],
+        count: cards.length,
+        statuses: cards.map(c => c.dataset.status),
+        first: first ? {
+          ch: first.dataset.chapter,
+          statusText: (first.querySelector('.weak-status') || {}).textContent.trim(),
+          metrics: Array.from(first.querySelectorAll('.wm-val')).map(e => e.textContent),
+          practice: (first.querySelector('.weak-practice') || {}).getAttribute ? first.querySelector('.weak-practice').getAttribute('href') : '',
+          learn: first.querySelector('.weak-learn') ? first.querySelector('.weak-learn').getAttribute('href') : '',
+          wrong: !!first.querySelector('.weak-wrong'),
+          caseOpen: first.querySelector('.weak-case') ? first.querySelector('.weak-case').open : false,
+          caseTitle: first.querySelector('.weak-case-title') ? first.querySelector('.weak-case-title').textContent : '',
+          scene: first.querySelector('.case-scene') ? first.querySelector('.case-scene').textContent.trim() : '',
+          cases
+        } : null
+      };
+    })()`);
+    check(weakEmpty.tabs.length === 5 && weakEmpty.tabs[0].on && weakEmpty.tabs.every(t => t.href === "#/weak?subject=" + t.sub), "薄弱分析提供五科切换标签", JSON.stringify(weakEmpty.tabs.map(t => t.sub)));
+    check(/还没有可分析的作答记录/.test(weakEmpty.emptyTitle) && /练习|固定卷/.test(weakEmpty.emptyText) && weakEmpty.emptyLinks.indexOf("#/practice?subject=general") !== -1 && weakEmpty.emptyLinks.indexOf("#/exam/intro?subject=general&paper=1") !== -1, "无记录时显示空态说明与练习 / 固定卷入口", weakEmpty.emptyTitle + " | " + weakEmpty.emptyLinks.join(","));
+    check(weakEmpty.count === 8 && weakEmpty.statuses.every(x => x === "empty"), "空态下 8 章均为「尚无记录」", JSON.stringify(weakEmpty.statuses));
+    check(weakEmpty.first.ch === "g1" && weakEmpty.first.statusText === "尚无记录" && weakEmpty.first.metrics[0] === "0 次" && weakEmpty.first.metrics[1] === "—" && /^0 \/ \d+$/.test(weakEmpty.first.metrics[2]) && weakEmpty.first.metrics[3] === "0 题" && weakEmpty.first.wrong === false, "空态章节如实显示 0 次 / — / 0 覆盖 / 0 错题", JSON.stringify(weakEmpty.first.metrics));
+    check(weakEmpty.first.practice === "#/practice/run?subject=general&chapters=g1&count=10&order=smart" && weakEmpty.first.learn === "#/learn/general/g1", "每章提供针对练习与回读讲义入口", weakEmpty.first.practice + " | " + weakEmpty.first.learn);
+    check(weakEmpty.first.caseOpen && weakEmpty.first.caseTitle.length >= 4 && weakEmpty.first.scene.length >= 20 && weakEmpty.first.cases.map(c => c.label).join(",") === "事实,证据,判断,追查" && weakEmpty.first.cases.every(c => c.n >= 2 && c.n <= 4 && c.minLen >= 8), "每章默认展开模拟审核案例：标题、场景、事实 / 证据 / 判断 / 追查", JSON.stringify({ title: weakEmpty.first.caseTitle, scene: weakEmpty.first.scene.length, cases: weakEmpty.first.cases }));
+    await shot(w, "desktop-weak-empty");
+
+    // 针对练习链接跳转：本科本章 10 题
+    await evaluate(w, "document.querySelector('.weak-chapter[data-chapter=\"g1\"] .weak-practice').click()");
+    await waitFor(w, "location.hash.indexOf('#/practice/run') === 0 && !!document.querySelector('.q-card')", "薄弱章节针对练习");
+    await sleep(220);
+    const weakRun = await evaluate(w, "({ hash: location.hash, sub: document.querySelector('.run-sub').innerText.replace(/\\s+/g, ' '), title: (document.querySelector('.run-title') || {}).textContent || '' })");
+    check(/subject=general/.test(weakRun.hash) && /chapters=g1/.test(weakRun.hash) && /count=10/.test(weakRun.hash) && /共 10 题/.test(weakRun.sub), "针对练习按科目 + 章节 + 10 题真实抽题", weakRun.hash + " | " + weakRun.sub);
+
+    // 制造真实记录：qms 第一章 8 次作答（4 对 4 错，50% → 薄弱）
+    const sim = await evaluate(w, `(() => {
+      const svc = CCAA.services;
+      const qs = CCAA.BANK.qms.questions.filter(q => q.chapter === 'q1' && ['single', 'multi', 'judge'].indexOf(q.type) !== -1);
+      for (let i = 0; i < 4; i++) svc.recordPracticeResult(qs[i], false, 1000 + i);
+      for (let i = 4; i < 8; i++) svc.recordPracticeResult(qs[i], true, 1000 + i);
+      const a = svc.chapterAnalysis('qms');
+      const r = a.chapters.filter(c => c.id === 'q1')[0];
+      return { obj: qs.length, attempts: r.attempts, acc: r.accuracy, status: r.status, wrong: r.wrong, ids: r.wrongIds.length, wrongOpen: a.wrongOpen };
+    })()`);
+    check(sim.attempts === 8 && sim.acc === 50 && sim.status === "weak" && sim.wrong === sim.ids && sim.wrong >= 4, "真实作答 8 次（4 对 4 错）后 q1 判为薄弱，错题数如实计入错题本", JSON.stringify(sim));
+
+    await nav(w, "#/weak?subject=qms", "!!document.querySelector('.weak-summary') && document.querySelectorAll('.weak-chapter').length === 7", "薄弱分析 qms 有记录");
+    const weakQ = await evaluate(w, `(() => {
+      const sum = document.querySelector('.weak-summary');
+      const cards = Array.from(document.querySelectorAll('.weak-chapter'));
+      const q1 = cards.filter(c => c.dataset.chapter === 'q1')[0];
+      const others = cards.filter(c => c.dataset.chapter !== 'q1');
+      const tabQ = Array.from(document.querySelectorAll('.weak-tab')).filter(a => a.dataset.subject === 'qms')[0];
+      const allBtn = sum.querySelector('.weak-practice-all');
+      const drillBtn = sum.querySelector('a[href*="mode=drill"]');
+      return {
+        stats: Array.from(sum.querySelectorAll('.weak-stats .wm-val')).map(e => e.textContent),
+        dist: sum.querySelector('.weak-dist').textContent.replace(/\\s+/g, ' '),
+        flag: !!sum.querySelector('.weak-flag'),
+        allBtn: allBtn ? { text: allBtn.textContent.replace(/\\s+/g, ' ').trim(), href: allBtn.getAttribute('href') } : null,
+        drillBtn: drillBtn ? { text: drillBtn.textContent.replace(/\\s+/g, ' ').trim(), href: drillBtn.getAttribute('href') } : null,
+        tabQ: { on: tabQ.classList.contains('is-on'), text: tabQ.textContent.replace(/\\s+/g, ' ').trim() },
+        q1: {
+          status: q1.dataset.status,
+          statusText: (q1.querySelector('.weak-status') || {}).textContent.trim(),
+          metrics: Array.from(q1.querySelectorAll('.wm-val')).map(e => e.textContent),
+          note: (q1.querySelector('.weak-note') || {}).textContent || '',
+          practice: q1.querySelector('.weak-practice').getAttribute('href'),
+          wrong: q1.querySelector('.weak-wrong') ? { text: q1.querySelector('.weak-wrong').textContent.replace(/\\s+/g, ' ').trim(), href: q1.querySelector('.weak-wrong').getAttribute('href') } : null,
+          learn: q1.querySelector('.weak-learn').getAttribute('href'),
+          barClass: (q1.querySelector('.progress') || {}).className || ''
+        },
+        otherStatuses: others.map(c => c.dataset.status),
+        wrongOpen: CCAA.services.chapterAnalysis('qms').wrongOpen
+      };
+    })()`);
+    check(weakQ.tabQ.on && weakQ.tabQ.text.indexOf("薄弱 1") !== -1, "科目标签显示已练与薄弱章节数", weakQ.tabQ.text);
+    check(weakQ.stats[0] === "8 次" && weakQ.stats[1] === "50%" && /^8 \/ \d+$/.test(weakQ.stats[2]) && weakQ.stats[3] === sim.wrongOpen + " 题" && sim.wrongOpen >= sim.wrong, "总览汇总样本量、正确率、覆盖与错题", JSON.stringify({ stats: weakQ.stats, wrongOpen: sim.wrongOpen }));
+    check(/薄弱 1 章/.test(weakQ.dist) && /尚无记录 6 章/.test(weakQ.dist) && weakQ.flag === false, "状态分布：薄弱 1 章、尚无记录 6 章；样本足够不提示不足", weakQ.dist);
+    check(weakQ.q1.status === "weak" && weakQ.q1.statusText === "薄弱" && weakQ.q1.metrics[0] === "8 次" && weakQ.q1.metrics[1] === "50%" && /^8 \/ \d+$/.test(weakQ.q1.metrics[2]) && weakQ.q1.metrics[3] === sim.wrong + " 题" && /低于 60%/.test(weakQ.q1.note) && /progress-red/.test(weakQ.q1.barClass), "薄弱章节卡：状态、样本量、正确率、覆盖、错题与说明齐全", JSON.stringify(weakQ.q1));
+    check(weakQ.q1.practice.indexOf("chapters=q1") !== -1 && weakQ.q1.learn === "#/learn/qms/q1" && !!weakQ.q1.wrong && weakQ.q1.wrong.text === "重练本章错题 · " + sim.wrong + " 题" && /mode=ids&ids=/.test(weakQ.q1.wrong.href) && decodeURIComponent(weakQ.q1.wrong.href.split("ids=")[1] || "").split(",").length === sim.wrong, "薄弱章节提供针对练习、错题重练与回读讲义", JSON.stringify(weakQ.q1.wrong));
+    check(weakQ.otherStatuses.length === 6 && weakQ.otherStatuses.every(x => x === "empty"), "其余 6 章仍为尚无记录", JSON.stringify(weakQ.otherStatuses));
+    check(!!weakQ.allBtn && /薄弱章节连练 · 1 章 15 题/.test(weakQ.allBtn.text) && /chapters=q1/.test(weakQ.allBtn.href) && /count=15/.test(weakQ.allBtn.href), "总览提供薄弱章节连练入口", JSON.stringify(weakQ.allBtn));
+    check(!!weakQ.drillBtn && weakQ.drillBtn.text === "错题复刷 · " + sim.wrongOpen + " 题" && /mode=drill/.test(weakQ.drillBtn.href), "总览提供本科错题复刷入口", JSON.stringify(weakQ.drillBtn));
+    await shot(w, "desktop-weak-state");
+
+    // 错题重练链接：只练本章 4 道错题
+    await evaluate(w, "document.querySelector('.weak-chapter[data-chapter=\"q1\"] .weak-wrong').click()");
+    await waitFor(w, "location.hash.indexOf('#/practice/run') === 0 && /mode=ids/.test(location.hash) && !!document.querySelector('.q-card')", "薄弱章节错题重练");
+    await sleep(220);
+    const weakWrong = await evaluate(w, "({ hash: location.hash, sub: document.querySelector('.run-sub').innerText.replace(/\\s+/g, ' '), title: (document.querySelector('.run-title') || {}).textContent || '' })");
+    check(/mode=ids/.test(weakWrong.hash) && weakWrong.sub.indexOf("共 " + sim.wrong + " 题") !== -1 && /单题重练/.test(weakWrong.title) && decodeURIComponent(weakWrong.hash.split("ids=")[1] || "").split(",").length === sim.wrong, "错题重练链接只带本章在册错题", weakWrong.hash + " | " + weakWrong.sub);
+
+    // 回读讲义链接
+    await nav(w, "#/weak?subject=qms", "document.querySelectorAll('.weak-chapter').length === 7", "返回 qms 薄弱分析");
+    await evaluate(w, "document.querySelector('.weak-chapter[data-chapter=\"q1\"] .weak-learn').click()");
+    await waitFor(w, "location.hash === '#/learn/qms/q1' && document.querySelectorAll('.learn-article section').length >= 4", "薄弱分析回读讲义");
+    check(true, "「回读讲义」跳到对应章节讲义页");
+
+    // 单章聚焦
+    await nav(w, "#/weak?subject=qms&chapter=q1", "document.querySelectorAll('.weak-chapter').length === 1", "薄弱分析单章聚焦");
+    const focusInfo = await evaluate(w, "({ ch: document.querySelector('.weak-chapter').dataset.chapter, focus: document.querySelector('.weak-chapter').classList.contains('is-focus'), back: document.querySelector('.weak-focus-back') ? document.querySelector('.weak-focus-back').getAttribute('href') : '', head: (document.querySelector('.weak-list-head .section-title') || {}).textContent || '' })");
+    check(focusInfo.ch === "q1" && focusInfo.focus && focusInfo.back === "#/weak?subject=qms" && /本章/.test(focusInfo.head), "按章节定位时只显示该章并高亮，可返回全科", JSON.stringify(focusInfo));
+    await nav(w, "#/weak?subject=qms&chapter=zzz", "document.querySelectorAll('.weak-chapter').length === 7", "无效章节参数回退全科");
+
+    // 样本不足状态：isms 第一章 3 次全错 → low + 顶部提示
+    await evaluate(w, `(() => { const svc = CCAA.services; const qs = CCAA.BANK.isms.questions.filter(q => q.chapter === 's1' && q.type === 'single'); for (let i = 0; i < 3; i++) svc.recordPracticeResult(qs[i], false, 2000 + i); })()`);
+    await nav(w, "#/weak?subject=isms", "!!document.querySelector('.weak-summary')", "薄弱分析样本不足");
+    const weakLow = await evaluate(w, `(() => {
+      const sum = document.querySelector('.weak-summary');
+      const s1 = document.querySelector('.weak-chapter[data-chapter="s1"]');
+      return {
+        stats: Array.from(sum.querySelectorAll('.weak-stats .wm-val')).map(e => e.textContent),
+        flag: sum.querySelector('.weak-flag') ? sum.querySelector('.weak-flag').textContent : '',
+        status: s1.dataset.status,
+        statusText: (s1.querySelector('.weak-status') || {}).textContent.trim(),
+        metrics: Array.from(s1.querySelectorAll('.wm-val')).map(e => e.textContent),
+        note: (s1.querySelector('.weak-note') || {}).textContent || '',
+        allBtn: !!sum.querySelector('.weak-practice-all')
+      };
+    })()`);
+    check(weakLow.status === "low" && weakLow.statusText === "样本不足" && weakLow.metrics[0] === "3 次" && weakLow.metrics[1] === "0%" && /样本未满 8 次/.test(weakLow.note) && weakLow.allBtn === false, "样本 3 次全错标为「样本不足」而非薄弱，不提供薄弱连练", JSON.stringify(weakLow));
+    check(/样本不足 8 次/.test(weakLow.flag) && weakLow.stats[0] === "3 次", "总览提示本科样本不足 8 次、暂不判定", weakLow.flag + " | " + weakLow.stats[0]);
+    await shot(w, "desktop-weak-low");
+
+    // 脆弱/空态页无异常与失败请求
+    check(w.errors.length === 0, "固定卷 / 薄弱分析 / 旧记录全程无未捕获异常或控制台错误", w.errors.slice(0, 4).join(" ; "));
+    check(w.badResponses.length === 0, "固定卷 / 薄弱分析 / 旧记录全程无失败请求", w.badResponses.slice(0, 4).join(" ; "));
+    check(await evaluate(w, "typeof CCAA.views.weak === 'function' && typeof CCAA.services.chapterAnalysis === 'function' && typeof CCAA.services.papersOf === 'function'"), "薄弱分析与固定卷视图 / 服务已挂到全局命名空间");
+    await closePage(w);
+
     /* ═══════════ B. 手机端 ═══════════ */
     group("B. 手机端（390×844，DPR 3）");
     const m = await newPage({ mobile: true });
@@ -706,9 +1018,10 @@ async function main() {
       ["practice-config", "#/practice?subject=qms", "!!document.querySelector('#start-practice')"],
       ["practice-hot", "#/practice/run?mode=hot&subject=qms&count=3", "!!document.querySelector('.q-card')"],
       ["practice-drill", "#/practice/run?mode=drill&count=2", "!!document.querySelector('.q-card') && !!document.querySelector('.drill-chip')"],
-      ["exam", "#/exam", "document.querySelector('#main').innerText.indexOf('模拟') !== -1"],
+      ["exam", "#/exam", "document.querySelectorAll('.paper-pick').length === 25"],
       ["exam-intro", "#/exam/intro?subject=qms", "!!document.querySelector('#exam-start')"],
       ["wrong", "#/wrong", "document.querySelector('#main').children.length > 0"],
+      ["weak", "#/weak?subject=qms", "!!document.querySelector('.weak-page') && document.querySelectorAll('.weak-chapter').length >= 1"],
       ["history", "#/history", "document.querySelector('#main').children.length > 0"],
       ["data", "#/data", "!!document.querySelector('#export-text')"]
     ];
@@ -801,7 +1114,10 @@ async function main() {
       ["practice", "#/practice?subject=general", "!!document.querySelector('#start-practice')"],
       ["practice-run", "#/practice/run?mode=smart&subject=general&count=3", "!!document.querySelector('.q-card')"],
       ["exam-intro", "#/exam/intro?subject=general", "!!document.querySelector('#exam-start')"],
+      ["exam-papers", "#/exam", "document.querySelectorAll('.paper-pick').length === 25"],
       ["wrong", "#/wrong", "document.querySelector('#main').children.length > 0"],
+      ["weak", "#/weak?subject=qms", "!!document.querySelector('.weak-page') && document.querySelectorAll('.weak-chapter').length >= 1"],
+      ["weak-focus", "#/weak?subject=qms&chapter=q1", "document.querySelectorAll('.weak-chapter').length === 1 && !!document.querySelector('.weak-case')"],
       ["data", "#/data", "!!document.querySelector('#export-text')"]
     ];
     for (const r of narrowRoutes) {

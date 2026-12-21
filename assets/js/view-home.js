@@ -303,6 +303,7 @@
     const quickItems = [
       { href: "#/wrong", icon: "notebook", title: "错题本", text: wrongN ? "错题 " + wrongN + " 题 · 答对移出" : "暂无错题 · 保持手感" },
       { href: wrongN ? "#/practice/run?mode=drill" : "#/wrong", icon: "refresh", title: "错题复刷", text: wrongN ? "连对 " + drillN + " 次移出 · 现有 " + wrongN + " 题" : "先攒几道错题再复刷" },
+      { href: "#/weak", icon: "search", title: "薄弱分析", text: "按章节看真实正确率、样本量与错题" },
       { href: "#/practice", icon: "target", title: "常考题型", text: "按本站作答与答错热度排序" },
       { href: "#/data", icon: "download", title: "数据备份", text: "导出 / 导入本机学习记录" }
     ];
@@ -370,7 +371,7 @@
           recentEl.appendChild(h("a", { class: "recent-item", href: "#/exam/result?id=" + encodeURIComponent(r.record.id) },
             h("span", { class: "recent-icon recent-exam" }, icon("timer", 18)),
             h("div", { class: "recent-main" },
-              h("strong", { text: (subj ? subj.name : "模拟考试") + " · 整卷" }),
+              h("strong", { text: (subj ? subj.name : "模拟考试") + " · " + svc.paperLabel(r.record) }),
               h("span", { text: CCAA.engine.formatDateTime(r.at) + " · 用时 " + CCAA.engine.formatDuration(r.record.durationMs) + (r.record.autoSubmitted ? " · 超时自动交卷" : "") })
             ),
             h("div", { class: "recent-side" },

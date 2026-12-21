@@ -41,7 +41,7 @@
       ui.pageHead({
         eyebrow: "模拟考试 · 整卷仿真",
         title: "像正式考试一样，完整做一套卷",
-        desc: "每科一份原创完整卷：闭卷 120 分钟、满分 100 分、70 分合格。绝对时间计时、答题卡跳转、标记、刷新续考、超时自动交卷；交卷后逐题复盘，主观题对照要点自评。",
+        desc: "每科 5 套固定卷（共 25 套），题型与分值按大纲，卷与卷之间题目不重复：闭卷 120 分钟、满分 100 分、70 分合格。选一套开始，绝对时间计时、答题卡跳转、标记、刷新续考、超时自动交卷；交卷后逐题复盘，主观题对照要点自评。",
         actions: [ui.linkBtn("#/history", "考试记录", "btn-ghost", "list")]
       })
     );
@@ -79,7 +79,8 @@
     const list = h("div", { class: "exam-subjects" });
     CCAA.SUBJECTS.forEach(function (s) {
       const bank = bankOf(s.id);
-      const ready = !!(bank && bank.questions && bank.paper && bank.paper.length);
+      const allPapers = svc.papersOf(s.id);
+      const ready = !!(bank && bank.questions && allPapers.length && allPapers[0].questions.length);
       const records = examsOf(s.id);
       const best = bestScore(records);
       const last = records[0];
@@ -92,7 +93,7 @@
           h("span", { class: "subject-dot", style: { background: s.accent } }),
           h("div", {},
             h("h2", { class: "exam-subject-name", text: s.name }),
-            h("p", { class: "exam-subject-meta", text: s.outlineNo + " · 整卷 " + (ready ? bank.paper.length : s.totalQuestions) + " 题 · " + blueprintText(s) })
+            h("p", { class: "exam-subject-meta", text: s.outlineNo + " · 固定卷 " + allPapers.length + " 套 × " + (ready ? allPapers[0].questions.length : s.totalQuestions) + " 题 · " + blueprintText(s) })
           )
         ),
         h("span", { class: "chip", text: s.weeks[0] + (s.weeks.length > 1 ? "–" + s.weeks[s.weeks.length - 1] : "") + " 周" })
@@ -103,16 +104,37 @@
         best !== null ? h("span", {}, icon("award", 15), h("span", { text: "历史最好 " + best + " 分" })) : null,
         lastGrade ? h("span", {}, h("span", { text: "最近：" + (lastGrade.subjective.allAssessed ? lastGrade.total + " 分" : "客观 " + lastGrade.objective.total + " 分 · 待自评") }), ui.passPill(lastGrade.pass)) : null
       ));
+      // 5 套可选固定卷：卷号贯穿考前说明、续考、成绩、历史与备份
+      if (ready) {
+        const picks = h("div", { class: "paper-picks", role: "list", "aria-label": s.name + " 固定卷（" + allPapers.length + " 套）" });
+        allPapers.forEach(function (p) {
+          const inPaper = active && active.subject === s.id && Number(active.paperNo) === p.no;
+          const recs = records.filter(function (r) { return Number(r.paperNo) === p.no; });
+          const best = bestScore(recs);
+          const stateText = inPaper ? "进行中" : (best !== null ? "历史最好 " + best + " 分" : (recs.length ? "已考 " + recs.length + " 次 · 待自评" : "未考"));
+          picks.appendChild(h("a", {
+            class: "paper-pick" + (inPaper ? " is-active" : ""), role: "listitem",
+            href: inPaper ? "#/exam/run" : "#/exam/intro?subject=" + s.id + "&paper=" + p.no,
+            "aria-label": s.name + " " + p.title + " · " + stateText
+          },
+            h("span", { class: "paper-pick-no", text: String(p.no) }),
+            h("span", { class: "paper-pick-main" },
+              h("strong", { text: p.title }),
+              h("span", { text: p.questions.length + " 题 · " + stateText })
+            ),
+            icon(inPaper ? "play" : "chevron-right", 15)
+          ));
+        });
+        card.appendChild(picks);
+      }
       const actions = h("div", { class: "exam-subject-actions" });
       if (active && active.subject === s.id) {
-        actions.appendChild(h("a", { class: "btn btn-primary", href: "#/exam/run" }, icon("play", 17), h("span", { text: "继续考试" })));
-      } else if (ready) {
-        actions.appendChild(h("a", { class: "btn btn-primary", href: "#/exam/intro?subject=" + s.id }, icon("timer", 17), h("span", { text: "开始整卷 · 120 分钟" })));
-      } else {
+        actions.appendChild(h("a", { class: "btn btn-primary", href: "#/exam/run" }, icon("play", 17), h("span", { text: "继续" + svc.paperLabel(active) })));
+      } else if (!ready) {
         actions.appendChild(h("span", { class: "chip chip-muted", text: "题库未加载" }));
       }
       if (records.length) actions.appendChild(h("a", { class: "btn btn-ghost", href: "#/history?subject=" + s.id }, h("span", { text: "本科记录" }), icon("chevron-right", 15)));
-      card.appendChild(actions);
+      if (actions.children.length) card.appendChild(actions);
       list.appendChild(card);
     });
     frag.appendChild(list);
@@ -120,7 +142,8 @@
     frag.appendChild(h("section", { class: "card card-pad exam-rules" },
       h("h2", { class: "section-title", text: "模拟规则与计分约定" }),
       h("ul", { class: "rule-list" },
-        h("li", {}, icon("check", 15), h("span", { text: "每科一份完整原创卷，题型与分值按大纲设置：单选、多选、判断为客观题，问答、案例、综合应用为主观题。" })),
+        h("li", {}, icon("check", 15), h("span", { text: "每科 5 套固定原创卷（共 25 套），题型与分值按大纲设置，同一科目的 5 套卷之间题目不重复；单选、多选、判断为客观题，问答、案例、综合应用为主观题。" })),
+        h("li", {}, icon("check", 15), h("span", { text: "开始前选定卷号（固定卷 1–5）；卷号会随进行中的考试、续考、成绩、历史记录和备份一起保存，旧版记录标为「旧版整卷」仍可复盘。" })),
         h("li", {}, icon("check", 15), h("span", { text: "客观题交卷即自动评分；多选题在练习与模拟中统一按「全对才得分」计分，不给部分分。" })),
         h("li", {}, icon("check", 15), h("span", { text: "主观题在交卷后对照参考要点逐项勾选自评；所有主观题都完成自评后才判定是否合格，未自评不判合格。" })),
         h("li", {}, icon("check", 15), h("span", { text: "总分 ≥ 70 为合格；80 分是建议复习目标，不是合格线。考试成绩合格与人员注册条件分开，以 CCAA 现行规定为准。" })),
@@ -138,26 +161,42 @@
     const subjectId = ctx.query.subject;
     const subject = CCAA.SUBJECT_MAP[subjectId];
     const bank = subject ? bankOf(subjectId) : null;
-    if (!subject || !bank || !bank.questions) {
+    const allPapers = subject && bank && bank.questions ? svc.papersOf(subjectId) : [];
+    const wantNo = ctx.query.paper === undefined || ctx.query.paper === "" ? 1 : Number(ctx.query.paper);
+    const paper = subject ? svc.paperInfo(subjectId, wantNo) : null;
+    if (!subject || !bank || !bank.questions || !allPapers.length) {
       return { el: h("div", { class: "page" }, ui.emptyState({ icon: "compass", title: "没有找到这份试卷", text: "请从模拟考试首页选择科目。", action: ui.linkBtn("#/exam", "返回模拟考试", "btn-primary", "timer") })) };
+    }
+    if (!paper) {
+      return { el: h("div", { class: "page" }, ui.emptyState({
+        icon: "compass", title: "没有找到固定卷 " + (ctx.query.paper === undefined ? "1" : String(ctx.query.paper)),
+        text: subject.name + " 共有 " + allPapers.length + " 套固定卷，请从模拟考试首页选择卷号。",
+        action: ui.linkBtn("#/exam", "返回模拟考试", "btn-primary", "timer")
+      })) };
     }
     const sync = svc.syncExam();
     const active = sync.session;
     const expired = sync.expiredRecord;
 
-    ctx.setTitle(subject.name + " · 考前说明");
+    ctx.setTitle(subject.name + " · 固定卷 " + paper.no + " · 考前说明");
 
     const frag = h("div", { class: "page exam-intro" },
       h("nav", { class: "breadcrumb", "aria-label": "面包屑" },
-        h("a", { href: "#/exam", text: "模拟考试" }), icon("chevron-right", 13), h("span", { text: subject.name + " · 考前说明" })
+        h("a", { href: "#/exam", text: "模拟考试" }), icon("chevron-right", 13), h("span", { text: subject.name + " · 固定卷 " + paper.no + " · 考前说明" })
       ),
       ui.pageHead({
-        eyebrow: "考前说明",
+        eyebrow: "考前说明 · 固定卷 " + paper.no + " / " + allPapers.length,
         title: subject.name,
-        desc: subject.blurb,
+        desc: "固定卷 " + paper.no + "（共 " + allPapers.length + " 套，卷间题目不重复）：" + subject.blurb,
         actions: [ui.linkBtn("#/exam", "返回考试首页", "btn-ghost", "arrow-left")]
       })
     );
+    // 同科其他固定卷快捷切换
+    frag.appendChild(h("div", { class: "chip-row paper-switch", "aria-label": "切换固定卷" },
+      allPapers.map(function (p) {
+        return h("a", { class: "pick-chip" + (p.no === paper.no ? " is-on" : ""), href: "#/exam/intro?subject=" + subjectId + "&paper=" + p.no, "aria-current": p.no === paper.no ? "true" : undefined }, "固定卷 " + p.no);
+      })
+    ));
 
     if (expired) {
       frag.appendChild(h("div", { class: "notice notice-warn" },
@@ -169,21 +208,21 @@
 
     let primary;
     if (active) {
-      const same = active.subject === subjectId;
+      const same = active.subject === subjectId && Number(active.paperNo || 0) === paper.no;
       frag.appendChild(h("div", { class: "notice notice-live" },
         h("span", { class: "notice-icon" }, icon("timer", 20)),
         h("div", { class: "notice-main" },
-          h("strong", { text: "你有一场进行中的考试：" + subjectName(active.subject) }),
-          h("span", { text: same ? "考试已经开始计时，剩余时间不会暂停。直接继续作答即可。" : "同一时间只保留一场进行中的考试。请先完成或等待它超时自动交卷，再开始新的整卷。" })
+          h("strong", { text: "你有一场进行中的考试：" + subjectName(active.subject) + " · " + svc.paperLabel(active) }),
+          h("span", { text: same ? "考试已经开始计时，剩余时间不会暂停。直接继续作答即可。" : "同一时间只保留一场进行中的考试。请先完成或等待它超时自动交卷，再开始新的固定卷。" })
         )
       ));
-      primary = h("a", { class: "btn btn-primary btn-lg", href: "#/exam/run" }, icon("play", 19), h("span", { text: "继续进行中的考试" }));
+      primary = h("a", { class: "btn btn-primary btn-lg", href: "#/exam/run" }, icon("play", 19), h("span", { text: same ? "继续进行中的固定卷 " + paper.no : "继续进行中的考试（" + svc.paperLabel(active) + "）" }));
     } else {
       const startBtn = h("button", { type: "button", class: "btn btn-primary btn-lg", id: "exam-start", onclick: function () {
-        const r = svc.startExam(subjectId);
+        const r = svc.startExam(subjectId, undefined, paper.no);
         if (r.ok) CCAA.app.go("/exam/run");
         else ui.toast(r.error || "暂时无法开始考试", "error");
-      } }, icon("play", 19), h("span", { text: "开始考试 · 开始计时" }));
+      } }, icon("play", 19), h("span", { text: "开始固定卷 " + paper.no + " · 开始计时" }));
       primary = startBtn;
     }
 
@@ -203,9 +242,9 @@
         h("h2", { class: "section-title", text: "试卷结构" }),
         h("div", { class: "table-wrap" }, table),
         h("div", { class: "intro-facts" },
+          h("div", { class: "intro-fact" }, h("span", { text: "固定卷" }), h("strong", { text: paper.no + " / " + allPapers.length })),
           h("div", { class: "intro-fact" }, h("span", { text: "考试时长" }), h("strong", { text: "120 分钟" })),
-          h("div", { class: "intro-fact" }, h("span", { text: "满分" }), h("strong", { text: "100 分" })),
-          h("div", { class: "intro-fact" }, h("span", { text: "合格线" }), h("strong", { text: "70 分（含）" })),
+          h("div", { class: "intro-fact" }, h("span", { text: "满分 / 合格线" }), h("strong", { text: "100 / 70 分" })),
           h("div", { class: "intro-fact" }, h("span", { text: "建议目标" }), h("strong", { text: "80 分" }))
         ),
         h("p", { class: "muted-text", text: "建议目标 80 分只是复习参考，不是合格线；正式考试以 70 分（含）为合格。成绩合格与注册条件分开，注册还需满足教育、工作经历、审核经历等要求。" })
@@ -225,7 +264,7 @@
         ),
         h("div", { class: "intro-cta" },
           primary,
-          h("p", { class: "intro-cta-note", text: active ? "点击后回到答题界面，计时从原截止时间继续。" : "点击后立即生成试卷并开始 120 分钟倒计时。" })
+          h("p", { class: "intro-cta-note", text: active ? "点击后回到答题界面，计时从原截止时间继续。" : "点击后立即锁定固定卷 " + paper.no + " 的 " + paper.questions.length + " 题并开始 120 分钟倒计时。" })
         )
       )
     ));
@@ -264,7 +303,7 @@
     let submitModal = null;
     let sheetOpen = false;
 
-    ctx.setTitle(subject ? subject.name + " · 模拟考试中" : "模拟考试中");
+    ctx.setTitle(subject ? subject.name + " · " + svc.paperLabel(session) + " · 模拟考试中" : "模拟考试中");
 
     const page = h("div", { class: "page exam-run-page" });
     const topHost = h("div", { class: "exam-top-host" });
@@ -309,7 +348,7 @@
         h("div", { class: "exam-top-left" },
           h("span", { class: "subject-dot", style: { background: subject ? subject.accent : "#2f5fe0" } }),
           h("div", {},
-            h("strong", { class: "exam-top-name", text: (subject ? subject.name : "模拟考试") }),
+            h("strong", { class: "exam-top-name", text: (subject ? subject.name : "模拟考试") + " · " + svc.paperLabel(session) }),
             h("span", { class: "exam-top-sub", text: "闭卷 120 分钟 · 满分 100 · 70 分合格" })
           )
         ),
@@ -596,7 +635,7 @@
 
     return {
       el: page,
-      title: (subject ? subject.name : "模拟考试") + " · 考试中",
+      title: subject ? subject.name + " · " + svc.paperLabel(session) + " · 模拟考试中" : "模拟考试中",
       destroy: function () {
         if (timerId) { window.clearInterval(timerId); timerId = null; }
         if (noteTimer) { window.clearTimeout(noteTimer); noteTimer = null; }
@@ -625,7 +664,7 @@
     const objectiveQs = questions.filter(E.isObjective);
     let reviewFilter = "all";
 
-    ctx.setTitle((subject ? subject.name : "模拟考试") + " · 成绩与复盘");
+    ctx.setTitle((subject ? subject.name : "模拟考试") + " · " + svc.paperLabel(record) + " · 成绩与复盘");
 
     const frag = h("div", { class: "page result-page" },
       h("nav", { class: "breadcrumb", "aria-label": "面包屑" },
@@ -664,8 +703,8 @@
         scoreRing(g.total),
         h("div", { class: "result-top-main" },
           h("p", { class: "eyebrow", text: "模拟考试结果" }),
-          h("h1", { class: "result-title", text: (subject ? subject.name : "模拟考试") + " · 整卷成绩" }),
-          h("p", { class: "result-meta", text: "交卷时间 " + E.formatDateTime(record.submittedAt) + " · 用时 " + E.formatDuration(record.durationMs) + " · 试卷 " + questions.length + " 题" + (record.autoSubmitted ? " · 超时自动交卷" : "") }),
+          h("h1", { class: "result-title", text: (subject ? subject.name : "模拟考试") + " · " + svc.paperLabel(record) + "成绩" }),
+          h("p", { class: "result-meta", text: "交卷时间 " + E.formatDateTime(record.submittedAt) + " · 用时 " + E.formatDuration(record.durationMs) + " · " + svc.paperLabel(record) + " · " + questions.length + " 题" + (record.autoSubmitted ? " · 超时自动交卷" : "") }),
           h("div", { class: "result-verdict" },
             ui.passPill(g.pass),
             h("span", { class: "result-verdict-text", text: verdictText })
@@ -702,7 +741,7 @@
 
       // 操作
       const acts = h("div", { class: "result-actions" },
-        h("a", { class: "btn btn-primary", href: "#/exam/intro?subject=" + record.subject }, icon("refresh", 17), h("span", { text: "再做一次本科整卷" })),
+        h("a", { class: "btn btn-primary", href: "#/exam/intro?subject=" + record.subject + (record.paperNo ? "&paper=" + record.paperNo : "") }, icon("refresh", 17), h("span", { text: record.paperNo ? "再做一次固定卷 " + record.paperNo : "再做一次本科整卷（固定卷 1）" })),
         h("a", { class: "btn btn-ghost", href: "#/history" }, icon("list", 16), h("span", { text: "全部考试记录" })),
         h("a", { class: "btn btn-ghost", href: "#/exam" }, h("span", { text: "返回模拟考试" }))
       );
@@ -979,7 +1018,7 @@
     }
     renderReview();
 
-    return { el: frag, title: "成绩与复盘" };
+    return { el: frag, title: (subject ? subject.name : "模拟考试") + " · " + svc.paperLabel(record) + " · 成绩与复盘" };
   };
 
   /* ───────────────────────── 考试记录 ───────────────────────── */
@@ -993,7 +1032,7 @@
       ui.pageHead({
         eyebrow: "考试记录",
         title: "每一次整卷，都留下复盘依据",
-        desc: "这里保存你在本机做过的每一场模拟考试：得分、结论、用时与逐题复盘入口。数据只存在这台设备的浏览器中。",
+        desc: "这里保存你在本机做过的每一场模拟考试：固定卷号、得分、结论、用时与逐题复盘入口（旧版记录标为「旧版整卷」）。数据只存在这台设备的浏览器中。",
         actions: [ui.linkBtn("#/data", "数据备份与恢复", "btn-ghost", "shield")]
       })
     );
@@ -1042,6 +1081,7 @@
             h("div", { class: "history-row-title" },
               h("span", { class: "subject-dot", style: { background: s ? s.accent : "#2f5fe0" } }),
               h("strong", { text: s ? s.name : "模拟考试" }),
+              h("span", { class: "chip chip-paper", text: svc.paperLabel(r) }),
               r.autoSubmitted ? h("span", { class: "pill pill-pending" }, icon("clock", 13), "超时自动交卷") : null
             ),
             h("p", { class: "history-row-meta", text: E.formatDateTime(r.submittedAt) + " 交卷 · 用时 " + E.formatDuration(r.durationMs) + " · " + r.paper.length + " 题" })
