@@ -1,0 +1,507 @@
+/*
+ * 研习室 · CCAA 五科备考站 —— DOM 工具、图标、插画与通用组件
+ * 安全约定：所有动态文本一律通过 textContent / createTextNode 写入；
+ * 仅本文件内置的静态 SVG 常量使用 innerHTML 解析。用户输入与导入数据永不进入 innerHTML。
+ */
+(function () {
+  "use strict";
+  const CCAA = (globalThis.CCAA = globalThis.CCAA || {});
+
+  /* ───────────── 基础 DOM 构造 ───────────── */
+
+  function append(el, child) {
+    if (child === null || child === undefined || child === false || child === true) return;
+    if (Array.isArray(child)) { child.forEach(function (c) { append(el, c); }); return; }
+    if (child instanceof Node) { el.appendChild(child); return; }
+    el.appendChild(document.createTextNode(String(child)));
+  }
+
+  /**
+   * h("div", { class: "card", on: { click: fn }, dataset: { id: "x" } }, child1, child2, ...)
+   * 不提供 html 注入入口；所有文本走 textContent。
+   */
+  function h(tag, attrs) {
+    const el = document.createElement(tag);
+    const a = attrs || {};
+    Object.keys(a).forEach(function (k) {
+      const v = a[k];
+      if (v === null || v === undefined || v === false) return;
+      if (k === "class" || k === "className") el.className = v;
+      else if (k === "text") el.textContent = v;
+      else if (k === "on" && typeof v === "object") {
+        Object.keys(v).forEach(function (ev) { el.addEventListener(ev, v[ev]); });
+      } else if (k === "dataset" && typeof v === "object") {
+        Object.keys(v).forEach(function (dk) { el.dataset[dk] = v[dk]; });
+      } else if (k === "style" && typeof v === "object") {
+        Object.keys(v).forEach(function (sk) { el.style[sk] = v[sk]; });
+      } else if (k === "value" || k === "checked" || k === "disabled" || k === "selected" || k === "readOnly") {
+        el[k] = v;
+      } else if (v === true) el.setAttribute(k, "");
+      else if (typeof v === "function") el[k] = v;
+      else el.setAttribute(k, String(v));
+    });
+    for (let i = 2; i < arguments.length; i++) append(el, arguments[i]);
+    return el;
+  }
+
+  function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
+
+  function svgFromString(markup) {
+    const tpl = document.createElement("template");
+    tpl.innerHTML = markup.trim();
+    return tpl.content.firstElementChild;
+  }
+
+  /* ───────────── 图标（24×24 线性图标，静态常量） ───────────── */
+
+  const ICON_PATHS = {
+    home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/>',
+    map: '<path d="M9 4 3 6.5v13L9 17l6 2.5 6-2.5v-13L15 6.5 9 4Z"/><path d="M9 4v13M15 6.5v13"/>',
+    target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/><path d="M12 1.8v3.6M12 18.6v3.6M1.8 12h3.6M18.6 12h3.6"/>',
+    timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6M12 2v3"/>',
+    notebook: '<path d="M6 3h13v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M8 3v18M11 8h5M11 12h5"/>',
+    bookmark: '<path d="M6 3h12v18l-6-4.5L6 21V3Z"/>',
+    flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+    check: '<path d="M4.5 12.5 10 18 19.5 6.5"/>',
+    x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    "arrow-right": '<path d="M4.5 12h15M13.5 6l6 6-6 6"/>',
+    "arrow-left": '<path d="M19.5 12h-15M10.5 6l-6 6 6 6"/>',
+    "chevron-down": '<path d="M6 9.5l6 6 6-6"/>',
+    "chevron-right": '<path d="M9.5 6l6 6-6 6"/>',
+    download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4.5 19.5h15"/>',
+    upload: '<path d="M12 16V5M7.5 9.5 12 5l4.5 4.5M4.5 19.5h15"/>',
+    shield: '<path d="M12 3 4.5 6v6c0 4.5 3 7.8 7.5 9 4.5-1.2 7.5-4.5 7.5-9V6L12 3Z"/><path d="M8.8 12.2 11 14.4l4.2-4.4"/>',
+    refresh: '<path d="M20 11a8 8 0 0 0-14.5-4M4 4v5h5M4 13a8 8 0 0 0 14.5 4M20 20v-5h-5"/>',
+    undo: '<path d="M8 7 3.5 11.5 8 16"/><path d="M3.5 11.5H14a6 6 0 0 1 6 6v1"/>',
+    star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1.1 5.9L12 16.9l-5.3 2.8 1.1-5.9L3.5 9.7l5.9-.8L12 3.5Z"/>',
+    play: '<path d="M8 5.5v13l11-6.5-11-6.5Z"/>',
+    bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3Z"/>',
+    alert: '<path d="M12 3.5 2.5 20h19L12 3.5Z"/><path d="M12 10v4.5M12 17.2v.3"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+    list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    doc: '<path d="M6 3h8l4 4v14H6V3Z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+    award: '<circle cx="12" cy="9" r="5"/><path d="M9 13.5 7.5 21 12 18.5 16.5 21 15 13.5"/>',
+    layers: '<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5M3 17.5 12 22l9-4.5"/>',
+    trash: '<path d="M4 7h16M9 7V4h6v3M6.5 7l1 14h9l1-14M10 11v6M14 11v6"/>',
+    copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+    "check-circle": '<circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.8L16.2 9.5"/>',
+    "x-circle": '<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>',
+    "help-circle": '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 1 1 3.7 2.4c-.8.4-1.2.9-1.2 1.8M12 16.8v.3"/>',
+    compass: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/>'
+  };
+
+  function icon(name, size, extraClass) {
+    const s = size || 20;
+    const body = ICON_PATHS[name] || ICON_PATHS.doc;
+    const markup = '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + body + "</svg>";
+    const span = document.createElement("span");
+    span.className = "icon" + (extraClass ? " " + extraClass : "");
+    span.appendChild(svgFromString(markup));
+    return span;
+  }
+
+  /* ───────────── 品牌标（自绘书本 + 准星） ───────────── */
+
+  function brandMark(size) {
+    const s = size || 38;
+    const markup =
+      '<svg viewBox="0 0 48 48" width="' + s + '" height="' + s + '" aria-hidden="true" focusable="false">' +
+      '<rect width="48" height="48" rx="13" fill="#c4442b"/>' +
+      '<rect x="1" y="1" width="46" height="46" rx="12" fill="none" stroke="#fff4e2" stroke-opacity=".28"/>' +
+      '<circle cx="24" cy="24" r="13.2" fill="none" stroke="#ffe3bd" stroke-width="1.6" stroke-dasharray="2.6 3.4" stroke-linecap="round"/>' +
+      '<path d="M24 13.2v3.6M24 31.2v3.6M13.2 24h3.6M31.2 24h3.6" stroke="#fffaf0" stroke-width="1.7" stroke-linecap="round"/>' +
+      '<path d="M24 19.4c-2.5-1.5-5.4-1.7-7.8-1.1v11.3c2.4-.6 5.3-.4 7.8 1.1 2.5-1.5 5.4-1.7 7.8-1.1V18.3c-2.4-.6-5.3-.4-7.8 1.1Z" fill="#fffaf0"/>' +
+      '<path d="M24 19.4v11.3" stroke="#c4442b" stroke-width="1.4"/>' +
+      '<circle cx="24" cy="24" r="2.3" fill="#ffd98f"/>' +
+      "</svg>";
+    return svgFromString(markup);
+  }
+
+  /* ───────────── 首页焦点插画：立体教材 + 书签 + 准星（全手绘 SVG） ───────────── */
+
+  function lyingBook(o) {
+    const w = o.w, hw = w / 2, h = o.h, hh = h / 2, t = o.t;
+    const lines = [];
+    for (let d = 9; d <= t - 12; d += 8) {
+      lines.push('<path d="M0,' + (hh + d) + " L" + hw + "," + (h + d) + '" />');
+      lines.push('<path d="M' + w + "," + (hh + d) + " L" + hw + "," + (h + d) + '" />');
+    }
+    const lip = 9;
+    return (
+      '<g transform="translate(' + o.tx + "," + o.ty + ')">' +
+        // 书脊侧（纸页）：左
+        '<path d="M0,' + hh + " L" + hw + "," + h + " L" + hw + "," + (h + t) + " L0," + (hh + t) + ' Z" fill="' + o.side1 + '"/>' +
+        // 纸页：右
+        '<path d="M' + w + "," + hh + " L" + hw + "," + h + " L" + hw + "," + (h + t) + " L" + w + "," + (hh + t) + ' Z" fill="' + o.side2 + '"/>' +
+        // 纸页纹理
+        '<g fill="none" stroke="' + o.pageLine + '" stroke-width="1.2" opacity=".8">' + lines.join("") + "</g>" +
+        // 封底唇边
+        '<path d="M0,' + (hh + t - lip) + " L" + hw + "," + (h + t - lip) + " L" + hw + "," + (h + t) + " L0," + (hh + t) + ' Z" fill="' + o.lip1 + '"/>' +
+        '<path d="M' + w + "," + (hh + t - lip) + " L" + hw + "," + (h + t - lip) + " L" + hw + "," + (h + t) + " L" + w + "," + (hh + t) + ' Z" fill="' + o.lip2 + '"/>' +
+        // 封面顶面
+        '<path d="M0,' + hh + " L" + hw + ",0 L" + w + "," + hh + " L" + hw + "," + h + ' Z" fill="' + o.cover + '"/>' +
+        // 顶面压印边
+        '<path d="M' + hw * 0.12 + "," + hh + " L" + hw + "," + hh * 0.14 + " L" + (w - hw * 0.12) + "," + hh + " L" + hw + "," + (h - hh * 0.14) + ' Z" fill="none" stroke="#ffffff" stroke-opacity=".16" stroke-width="1.4"/>' +
+        // 封面装帧
+        '<g transform="translate(' + hw + "," + hh + ')">' + o.deco + "</g>" +
+      "</g>"
+    );
+  }
+
+  function heroArt() {
+    const bottom = lyingBook({
+      tx: 62, ty: 242, w: 340, h: 134, t: 40,
+      cover: "url(#ha-cover-navy)", side1: "#f4ecdb", side2: "#e2d7bf", pageLine: "#cbbd9f",
+      lip1: "#0a1c36", lip2: "#0e2445",
+      deco: '<text x="0" y="-2" text-anchor="middle" font-family="PingFang SC,Microsoft YaHei,sans-serif" font-size="30" font-weight="800" letter-spacing="5" fill="#ffffff">CCAA</text>' +
+            '<rect x="-44" y="10" width="88" height="5" rx="2.5" fill="#2bc9a3"/>' +
+            '<text x="0" y="36" text-anchor="middle" font-family="PingFang SC,Microsoft YaHei,sans-serif" font-size="12" letter-spacing="4" fill="#ffffff" fill-opacity=".62">五科备考讲义</text>'
+    });
+    const middle = lyingBook({
+      tx: 96, ty: 184, w: 308, h: 122, t: 36,
+      cover: "url(#ha-cover-cobalt)", side1: "#f7f0e2", side2: "#e7ddc8", pageLine: "#cfc2a6",
+      lip1: "#1c3ba0", lip2: "#2348b8",
+      deco: '<rect x="-64" y="-15" width="128" height="9" rx="4.5" fill="#ffffff" fill-opacity=".95"/>' +
+            '<rect x="-42" y="3" width="84" height="6" rx="3" fill="#ffffff" fill-opacity=".5"/>' +
+            '<circle cx="-78" cy="-10.5" r="5" fill="#2bc9a3"/>' +
+            '<text x="0" y="34" text-anchor="middle" font-family="PingFang SC,Microsoft YaHei,sans-serif" font-size="13" letter-spacing="3" fill="#ffffff" fill-opacity=".88">学 · 练 · 测</text>'
+    });
+    const top = lyingBook({
+      tx: 124, ty: 128, w: 280, h: 112, t: 32,
+      cover: "url(#ha-cover-white)", side1: "#ffffff", side2: "#e9eff8", pageLine: "#cfd8e6",
+      lip1: "#2f5fe0", lip2: "#3b6ae8",
+      deco: '<circle cx="-82" cy="-8" r="14" fill="#e6f9f3" stroke="#12b58a" stroke-width="2.4"/>' +
+            '<path d="M-88,-8.5 -83,-3 -75.5,-12" fill="none" stroke="#0e9a7f" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+            '<text x="12" y="-1" text-anchor="middle" font-family="PingFang SC,Microsoft YaHei,sans-serif" font-size="25" font-weight="800" letter-spacing="3" fill="#0f2a52">研习室</text>' +
+            '<rect x="-18" y="14" width="60" height="5" rx="2.5" fill="#2f5fe0" fill-opacity=".85"/>' +
+            '<rect x="-40" y="26" width="104" height="4" rx="2" fill="#0f2a52" fill-opacity=".22"/>'
+    });
+
+    const svg =
+      '<svg class="hero-art" viewBox="0 0 560 470" role="img" aria-labelledby="hero-art-title">' +
+      "<title id=\"hero-art-title\">插画：一摞立体教材、一本竖立的带书签教材与一枚准星</title>" +
+      "<defs>" +
+        '<linearGradient id="ha-bg-mint" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d6f6ec"/><stop offset="1" stop-color="#eafbf6" stop-opacity="0"/></linearGradient>' +
+        '<linearGradient id="ha-bg-blue" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9e5ff"/><stop offset="1" stop-color="#eef3ff" stop-opacity="0"/></linearGradient>' +
+        '<linearGradient id="ha-cover-navy" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f4d8a"/><stop offset="1" stop-color="#0b1f3d"/></linearGradient>' +
+        '<linearGradient id="ha-cover-cobalt" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5582f3"/><stop offset="1" stop-color="#2549bd"/></linearGradient>' +
+        '<linearGradient id="ha-cover-white" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e7eef9"/></linearGradient>' +
+        '<linearGradient id="ha-cover-stand" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#26549a"/><stop offset="1" stop-color="#0f2749"/></linearGradient>' +
+        '<linearGradient id="ha-ribbon" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#45ddb8"/><stop offset="1" stop-color="#10b088"/></linearGradient>' +
+        '<linearGradient id="ha-ribbon-long" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2bc9a3"/><stop offset="1" stop-color="#0c9a7c"/></linearGradient>' +
+        '<filter id="ha-soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="13"/></filter>' +
+        '<filter id="ha-shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="14" stdDeviation="10" flood-color="#0c2142" flood-opacity=".22"/></filter>' +
+        '<filter id="ha-shadow-sm" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx="0" dy="7" stdDeviation="7" flood-color="#0c2142" flood-opacity=".22"/></filter>' +
+        '<pattern id="ha-dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.4" fill="#2f5fe0" opacity=".22"/></pattern>' +
+      "</defs>" +
+
+      // 背景色块与点阵
+      '<ellipse cx="362" cy="206" rx="214" ry="184" fill="url(#ha-bg-mint)"/>' +
+      '<ellipse cx="156" cy="150" rx="172" ry="140" fill="url(#ha-bg-blue)"/>' +
+      '<circle cx="458" cy="118" r="86" fill="url(#ha-dots)" opacity=".85"/>' +
+      '<circle cx="84" cy="332" r="62" fill="url(#ha-dots)" opacity=".5"/>' +
+
+      // 轨道虚线
+      '<g fill="none" stroke="#2f5fe0" stroke-opacity=".22" stroke-width="1.6" stroke-dasharray="2 7" stroke-linecap="round">' +
+        '<path d="M64 168c38-74 152-112 262-92"/>' +
+        '<path d="M392 62c78 22 128 88 128 168"/>' +
+      "</g>" +
+
+      // 地面阴影与虚线环
+      '<ellipse cx="288" cy="420" rx="206" ry="26" fill="#0c2142" opacity=".2" filter="url(#ha-soft)"/>' +
+      '<ellipse cx="288" cy="420" rx="240" ry="34" fill="none" stroke="#2f5fe0" stroke-opacity=".2" stroke-width="1.6" stroke-dasharray="1 9" stroke-linecap="round"/>' +
+
+      // 竖立的书（右后方）
+      '<g filter="url(#ha-shadow)">' +
+        '<path d="M372 118 486 152 486 380 372 346Z" fill="#091a33"/>' +
+        '<path d="M350 128 372 118 372 346 350 356Z" fill="#0b1f3d"/>' +
+        '<path d="M350 128 372 118 486 152 464 162Z" fill="#f3ecdc"/>' +
+        '<path d="M350 128 372 118 486 152 486 380 372 346 372 138 350 148Z" fill="url(#ha-cover-stand)"/>' +
+        '<path d="M372 118 486 152 486 380 372 346Z" fill="url(#ha-cover-stand)"/>' +
+        '<path d="M372 118 486 152 486 160 372 126Z" fill="#ffffff" fill-opacity=".14"/>' +
+        // 封面标签
+        '<path d="M392 152 468 175 468 306 392 283Z" fill="#ffffff" fill-opacity=".95"/>' +
+        '<g transform="rotate(15.9 392 152)">' +
+          '<text x="430" y="186" text-anchor="middle" font-family="PingFang SC,Microsoft YaHei,sans-serif" font-size="24" font-weight="800" letter-spacing="3" fill="#0f2a52">教材</text>' +
+          '<rect x="404" y="202" width="52" height="5" rx="2.5" fill="#2f5fe0" fill-opacity=".8"/>' +
+          '<rect x="412" y="217" width="36" height="4" rx="2" fill="#0f2a52" fill-opacity=".28"/>' +
+          '<rect x="408" y="238" width="44" height="4" rx="2" fill="#2f5fe0" fill-opacity=".35"/>' +
+          '<rect x="418" y="250" width="24" height="4" rx="2" fill="#2f5fe0" fill-opacity=".35"/>' +
+        "</g>" +
+        // 从书顶垂下的长书签
+        '<path d="M424 142 442 147c2 44 0 92-4 132l-10-13-8 15c-4-44-1-92 4-137Z" fill="url(#ha-ribbon-long)"/>' +
+        '<path d="M424 142 442 147c1 10 1 18 1 26l-20-5c0-8 0-16 1-26Z" fill="#ffffff" fill-opacity=".22"/>' +
+      "</g>" +
+
+      // 三本平放教材（下 → 中 → 上）
+      bottom + middle + top +
+
+      // 上层书垂下的书签（压在封面右前缘）
+      '<path d="M318 160c18-4 26 6 31 22 7 32 6 92 2 138l-11-12-10 14c-5-46-8-104-13-138-2-13-1-21 1-24Z" fill="url(#ha-ribbon)" filter="url(#ha-shadow-sm)"/>' +
+      '<path d="M326 166c14-4 21 5 25 19l-22-4c-2-6-3-11-3-15Z" fill="#ffffff" fill-opacity=".28"/>' +
+
+      // 准星徽章
+      '<g filter="url(#ha-shadow-sm)" transform="translate(96 88)">' +
+        '<circle r="42" fill="#ffffff"/>' +
+        '<circle r="42" fill="none" stroke="#e3ebf6" stroke-width="1.5"/>' +
+        '<circle r="27" fill="none" stroke="#2f5fe0" stroke-width="4.5"/>' +
+        '<circle r="27" fill="none" stroke="#2bc9a3" stroke-width="2" stroke-dasharray="5 9" stroke-linecap="round" transform="rotate(18)"/>' +
+        '<path d="M0-37v-8M0 37v8M-37 0h-8M37 0h8" stroke="#0f2a52" stroke-width="4" stroke-linecap="round"/>' +
+        '<circle r="12.5" fill="#e6f9f3" stroke="#12b58a" stroke-width="4"/>' +
+        '<circle r="4.6" fill="#0f2a52"/>' +
+      "</g>" +
+
+      // 星点装饰
+      '<g fill="#2bc9a3"><path d="M470 76l3.2 8.4 8.4 3.2-8.4 3.2-3.2 8.4-3.2-8.4-8.4-3.2 8.4-3.2Z"/></g>' +
+      '<g fill="#2f5fe0" opacity=".8"><path d="M168 58l2.4 6.4 6.4 2.4-6.4 2.4-2.4 6.4-2.4-6.4-6.4-2.4 6.4-2.4Z"/></g>' +
+      '<g fill="#0f2a52" opacity=".35"><circle cx="512" cy="292" r="4"/><circle cx="140" cy="104" r="3"/><circle cx="498" cy="352" r="5"/></g>' +
+      "</svg>";
+    const node = svgFromString(svg);
+    node.setAttribute("aria-hidden", "false");
+    return node;
+  }
+
+  /* ───────────── 轻提示 ───────────── */
+
+  let toastSeq = 0;
+  function toast(message, kind) {
+    const root = document.getElementById("toast-root");
+    if (!root) return;
+    const type = kind || "info";
+    const icons = { info: "check-circle", ok: "check-circle", warn: "alert", error: "alert" };
+    const el = h("div", { class: "toast toast-" + type, role: "status", dataset: { id: "t" + ++toastSeq } }, icon(icons[type] || "check-circle", 18), h("span", { text: String(message) }));
+    root.appendChild(el);
+    while (root.children.length > 3) root.removeChild(root.firstChild);
+    window.setTimeout(function () {
+      el.classList.add("leaving");
+      window.setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 220);
+    }, 3200);
+  }
+
+  /* ───────────── 弹层 / 确认框 ───────────── */
+
+  let modalSeq = 0;
+  function trapFocus(dialog, e) {
+    const focusables = Array.prototype.slice.call(dialog.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+      .filter(function (n) { return n.offsetParent !== null || n === document.activeElement; });
+    if (!focusables.length) { e.preventDefault(); dialog.focus(); return; }
+    const first = focusables[0], last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+
+  function modal(opts) {
+    const o = opts || {};
+    const root = document.getElementById("modal-root");
+    const prevFocus = document.activeElement;
+    const titleId = "modal-title-" + ++modalSeq;
+    const overlay = h("div", { class: "modal-overlay" });
+    const dialog = h("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-labelledby": titleId, tabindex: "-1" });
+    const titleEl = h("h2", { class: "modal-title", id: titleId, text: o.title || "提示" });
+    const bodyEl = h("div", { class: "modal-body" });
+    if (o.body) append(bodyEl, o.body);
+    const footEl = h("div", { class: "modal-actions" });
+    let closed = false;
+
+    function onKey(e) {
+      if (e.key === "Escape" && o.dismissible !== false) { e.preventDefault(); close(false); }
+      else if (e.key === "Tab") trapFocus(dialog, e);
+    }
+    function close(result) {
+      if (closed) return;
+      closed = true;
+      document.removeEventListener("keydown", onKey);
+      overlay.classList.remove("open");
+      window.setTimeout(function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }, 180);
+      if (typeof o.onClose === "function") o.onClose(result);
+      if (prevFocus && typeof prevFocus.focus === "function") { try { prevFocus.focus(); } catch (e) { /* 忽略 */ } }
+    }
+
+    (o.actions || []).forEach(function (a) {
+      const btn = h("button", {
+        type: "button",
+        class: "btn " + (a.kind === "primary" ? "btn-primary" : a.kind === "danger" ? "btn-danger" : "btn-ghost") + (a.id ? "" : ""),
+        dataset: a.id ? { id: a.id } : undefined,
+        onclick: function () {
+          if (typeof a.onClick === "function") a.onClick(close, dialog);
+          else close(a.value === undefined ? true : a.value);
+        }
+      }, a.label);
+      if (a.id) btn.id = a.id;
+      footEl.appendChild(btn);
+      a.el = btn;
+    });
+
+    dialog.appendChild(titleEl);
+    dialog.appendChild(bodyEl);
+    if (footEl.children.length) dialog.appendChild(footEl);
+    overlay.appendChild(dialog);
+    overlay.addEventListener("mousedown", function (e) { if (e.target === overlay && o.dismissible !== false) close(false); });
+    root.appendChild(overlay);
+    document.addEventListener("keydown", onKey);
+    window.requestAnimationFrame(function () { overlay.classList.add("open"); });
+    const primary = dialog.querySelector(".btn-primary, .btn-danger") || dialog;
+    window.setTimeout(function () { try { primary.focus(); } catch (e) { /* 忽略 */ } }, 30);
+    return { close: close, el: dialog, body: bodyEl, actions: o.actions || [] };
+  }
+
+  /** 确认框：支持“需勾选确认”的防误操作；返回 Promise<boolean> */
+  function confirmDialog(opts) {
+    const o = opts || {};
+    return new Promise(function (resolve) {
+      let done = false;
+      const body = h("div", { class: "confirm-body" });
+      if (o.body) append(body, o.body);
+      let check = null;
+      if (o.requireCheck) {
+        check = h("input", { type: "checkbox", id: "confirm-check" });
+        body.appendChild(h("label", { class: "checkline", for: "confirm-check" }, check, h("span", { text: o.requireCheck })));
+      }
+      const m = modal({
+        title: o.title || "请确认",
+        body: body,
+        dismissible: true,
+        onClose: function (v) { if (!done) { done = true; resolve(false); } },
+        actions: [
+          { label: o.cancelLabel || "取消", kind: "ghost", onClick: function (close) { close(false); } },
+          {
+            label: o.confirmLabel || "确认", kind: o.danger ? "danger" : "primary", id: "confirm-ok",
+            onClick: function (close) {
+              if (check && !check.checked) return;
+              done = true;
+              close(true);
+              resolve(true);
+            }
+          }
+        ]
+      });
+      const okBtn = m.el.querySelector("#confirm-ok");
+      if (check && okBtn) {
+        okBtn.disabled = true;
+        check.addEventListener("change", function () { okBtn.disabled = !check.checked; });
+      }
+    });
+  }
+
+  /* ───────────── 通用展示组件 ───────────── */
+
+  function subjectChip(subjectId, labelOverride) {
+    const s = (CCAA.SUBJECT_MAP || {})[subjectId];
+    if (!s) return h("span", { class: "chip chip-muted", text: labelOverride || "综合" });
+    return h("span", { class: "chip subject-chip" },
+      h("span", { class: "dot", style: { background: s.accent } }),
+      h("span", { text: labelOverride || s.short })
+    );
+  }
+
+  function typeChip(type, withScore) {
+    const t = (CCAA.TYPES || {})[type] || { label: type, short: type };
+    return h("span", { class: "chip type-chip type-" + type, text: t.label + (withScore !== undefined ? " · " + withScore + " 分" : "") });
+  }
+
+  function progressBar(value, max, cls, label) {
+    const pct = max > 0 ? Math.max(0, Math.min(100, Math.round((value / max) * 100))) : 0;
+    return h("div", { class: "progress " + (cls || ""), role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(max), "aria-valuenow": String(value), "aria-label": label || "进度" },
+      h("span", { class: "progress-fill", style: { width: pct + "%" } })
+    );
+  }
+
+  function emptyState(opts) {
+    const o = opts || {};
+    return h("div", { class: "empty" },
+      h("div", { class: "empty-icon" }, icon(o.icon || "compass", 26)),
+      h("h3", { class: "empty-title", text: o.title || "这里还是空的" }),
+      o.text ? h("p", { class: "empty-text", text: o.text }) : null,
+      o.action ? h("div", { class: "empty-action" }, o.action) : null
+    );
+  }
+
+  function pageHead(opts) {
+    const o = opts || {};
+    return h("header", { class: "page-head" },
+      h("div", { class: "page-head-main" },
+        o.eyebrow ? h("p", { class: "eyebrow", text: o.eyebrow }) : null,
+        h("h1", { class: "page-title", text: o.title || "" }),
+        o.desc ? h("p", { class: "lead", text: o.desc }) : null
+      ),
+      o.actions ? h("div", { class: "page-head-actions" }, o.actions) : null
+    );
+  }
+
+  /** 合格结论胶囊：pass===true 合格；false 未合格；null 待自评 */
+  function passPill(pass) {
+    if (pass === true) return h("span", { class: "pill pill-pass" }, icon("check-circle", 15), "合格");
+    if (pass === false) return h("span", { class: "pill pill-fail" }, icon("x-circle", 15), "未合格");
+    return h("span", { class: "pill pill-pending" }, icon("help-circle", 15), "待自评");
+  }
+
+  function linkBtn(href, label, kind, iconName, opts) {
+    const o = opts || {};
+    const children = [];
+    if (iconName) children.push(icon(iconName, o.iconSize || 18));
+    if (label) children.push(h("span", { text: label }));
+    return h("a", { class: "btn " + (kind || "btn-ghost") + (o.small ? " btn-sm" : ""), href: href, target: o.external ? "_blank" : undefined, rel: o.external ? "noopener" : undefined }, children);
+  }
+
+  function button(label, kind, iconName, onClick, opts) {
+    const o = opts || {};
+    const children = [];
+    if (iconName) children.push(icon(iconName, o.iconSize || 18));
+    if (label) children.push(h("span", { text: label }));
+    return h("button", Object.assign({ type: "button", class: "btn " + (kind || "btn-ghost") + (o.small ? " btn-sm" : ""), onclick: onClick, disabled: !!o.disabled, id: o.id, "aria-pressed": o.pressed === undefined ? undefined : String(!!o.pressed) }, o.attrs || {}), children);
+  }
+
+  /* ───────────── 重点标记：把关键术语与数字包装成着色节点（仅 textContent，无 HTML 注入） ───────────── */
+
+  // 重点术语词表（按长度降序匹配，避免「认证」抢在「认证机构」之前）
+  const EMPHASIS_WORDS = [
+    "合格评定机构", "合格评定活动", "合格评定", "强制性产品认证", "管理体系认证", "服务认证", "产品认证",
+    "认证机构", "认可机构", "认证证书", "认证标志", "认证方案", "认证规则", "认证依据", "认证决定", "认证审核",
+    "认证委托人", "监督审核", "再认证", "初次认证", "暂停认证", "撤销认证", "注销认证", "认可标志", "国际互认",
+    "审核方案", "审核计划", "审核准则", "审核证据", "审核发现", "审核结论", "审核组", "审核员", "技术专家",
+    "第一方审核", "第二方审核", "第三方审核", "客观证据", "抽样方案", "管理体系", "最高管理者", "管理评审",
+    "内部审核", "过程方法", "基于风险的思维", "持续改进", "纠正措施", "顾客满意", "组织环境", "成文信息",
+    "风险评估", "风险处置", "适用性声明", "信息安全", "信息安全事件", "业务连续性", "访问控制", "服务级别协议",
+    "信息技术服务", "服务台", "事件管理", "问题管理", "变更管理", "配置管理", "发布管理", "可用性", "保密性",
+    "完整性", "认证", "认可", "审核", "风险", "机遇", "不符合", "纠正", "预防措施", "相关方", "外包", "能力",
+    "意识", "公正性", "保密", "申诉", "投诉", "利益冲突", "资产", "威胁", "脆弱性", "密码", "法律法规",
+    "PDCA", "SLA", "SoA", "IAF", "ILAC",
+    "ISO 9001", "ISO/IEC 27001", "ISO/IEC 27000", "ISO/IEC 20000", "ISO/IEC 17021", "ISO/IEC 17065", "ISO/IEC 17024",
+    "ISO/IEC 17020", "ISO/IEC 17000", "ISO 14001", "ISO 45001", "GB/T 19001", "GB/T 27021", "GB/T 27065", "GB/T 27024"
+  ];
+  const EMPHASIS_RE = (function () {
+    const esc = function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); };
+    const words = EMPHASIS_WORDS.slice().sort(function (a, b) { return b.length - a.length; }).map(esc).join("|");
+    // 词表命中 → kw（术语）；数字 + 单位 → kw-num（关键字段）
+    return new RegExp("(" + words + ")|(\\d+(?:\\.\\d+)?\\s*(?:分钟|小时|个月|个工作日|工作日|分|周|天|题|%|年|次|条|项|人))", "g");
+  })();
+
+  function emphasize(text) {
+    const s = String(text == null ? "" : text);
+    const frag = document.createDocumentFragment();
+    if (!s) return frag;
+    let last = 0;
+    EMPHASIS_RE.lastIndex = 0;
+    let m;
+    while ((m = EMPHASIS_RE.exec(s))) {
+      if (m[0].length === 0) { EMPHASIS_RE.lastIndex += 1; continue; }
+      if (m.index > last) frag.appendChild(document.createTextNode(s.slice(last, m.index)));
+      const mark = document.createElement("mark");
+      mark.className = m[1] ? "kw" : "kw-num";
+      mark.textContent = m[0];
+      frag.appendChild(mark);
+      last = m.index + m[0].length;
+    }
+    if (last < s.length) frag.appendChild(document.createTextNode(s.slice(last)));
+    return frag;
+  }
+
+  CCAA.ui = {
+    h: h, append: append, clear: clear, svgFromString: svgFromString, icon: icon,
+    brandMark: brandMark, heroArt: heroArt, toast: toast, modal: modal, confirm: confirmDialog,
+    emphasize: emphasize,
+    subjectChip: subjectChip, typeChip: typeChip, progressBar: progressBar, emptyState: emptyState,
+    pageHead: pageHead, passPill: passPill, linkBtn: linkBtn, button: button
+  };
+})();

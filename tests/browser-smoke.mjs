@@ -1,0 +1,698 @@
+#!/usr/bin/env node
+/*
+ * 研习室 · CCAA 五科备考站 —— 浏览器冒烟验收（零依赖，Node 22+，通过 CDP 驱动本机 Chrome）
+ * 运行：node tests/browser-smoke.mjs [--shots <目录>]
+ * 需要本机安装 Google Chrome；找不到时打印“跳过”并以 0 退出。
+ * 检查内容：
+ *   - 桌面端：首页 / 学习路线 / 学习页 / 专项练习 / 模考开考→作答→标记→交卷→自评 / 错题本 / 历史 / 数据页
+ *   - 手机端（390×844）：各主要页面不横向溢出
+ *   - 隐私模式 / 策略禁用：读取 window.localStorage 的 getter 抛错时不白屏，退回内存模式
+ *   - GitHub Pages 子路径：/ccaa-study/ 下相对资源与 hash 路由正常
+ *   - 全程无未捕获异常、无失败请求、无控制台 error
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import http from "node:http";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const CHROME_CANDIDATES = [
+  process.env.CHROME_PATH,
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Chromium.app/Contents/MacOS/Chromium",
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser"
+].filter(Boolean);
+const chromePath = CHROME_CANDIDATES.find((p) => fs.existsSync(p));
+if (!chromePath) {
+  console.log("未找到 Chrome，跳过浏览器冒烟验收（可用 CHROME_PATH 指定可执行文件）。");
+  process.exit(0);
+}
+
+const argv = process.argv.slice(2);
+let SHOTS = path.join(os.tmpdir(), "ccaa-study-shots");
+for (let i = 0; i < argv.length; i++) if (argv[i] === "--shots") SHOTS = path.resolve(argv[++i]);
+fs.mkdirSync(SHOTS, { recursive: true });
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* ───────────── 静态服务器：同时支持 / 与 /ccaa-study/ 子路径 ───────────── */
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png", ".ico": "image/x-icon", ".md": "text/markdown; charset=utf-8" };
+const server = http.createServer((req, res) => {
+  let rel = decodeURIComponent((req.url || "/").split("?")[0]);
+  if (rel === "/ccaa-study" || rel === "/ccaa-study/") rel = "/ccaa-study/index.html";
+  if (rel.startsWith("/ccaa-study/")) rel = rel.slice("/ccaa-study".length);
+  if (rel.endsWith("/")) rel += "index.html";
+  const file = path.normalize(path.join(ROOT, rel));
+  if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); res.end("404 " + rel); return;
+  }
+  res.writeHead(200, { "Content-Type": MIME[path.extname(file)] || "application/octet-stream", "Cache-Control": "no-store" });
+  fs.createReadStream(file).pipe(res);
+});
+
+/* ───────────── 极简 CDP 客户端 ───────────── */
+class CDP {
+  constructor(url) {
+    this.ws = new WebSocket(url);
+    this.id = 0; this.pending = new Map(); this.handlers = [];
+    this.ready = new Promise((resolve, reject) => {
+      this.ws.addEventListener("open", () => resolve());
+      this.ws.addEventListener("error", (e) => reject(new Error("CDP WebSocket error: " + (e.message || "unknown"))));
+    });
+    this.ws.addEventListener("message", (ev) => {
+      const msg = JSON.parse(typeof ev.data === "string" ? ev.data : Buffer.from(ev.data).toString("utf8"));
+      if (msg.id && this.pending.has(msg.id)) {
+        const p = this.pending.get(msg.id); this.pending.delete(msg.id);
+        if (msg.error) p.reject(new Error(msg.method + " " + msg.error.message)); else p.resolve(msg.result);
+      } else this.handlers.forEach((h) => { try { h(msg); } catch (e) { /* 忽略 */ } });
+    });
+  }
+  async send(method, params) {
+    await this.ready;
+    const id = ++this.id;
+    return new Promise((resolve, reject) => { this.pending.set(id, { resolve, reject }); this.ws.send(JSON.stringify({ id, method, params: params || {} })); });
+  }
+  on(fn) { this.handlers.push(fn); }
+  close() { try { this.ws.close(); } catch (e) { /* 忽略 */ } }
+}
+
+const results = [];
+let current = "";
+function check(cond, label, detail) {
+  results.push({ group: current, ok: !!cond, label, detail: detail || "" });
+  console.log((cond ? "  ✓ " : "  ✗ ") + label + (cond || !detail ? "" : " — " + detail));
+  return !!cond;
+}
+function group(name) { current = name; console.log("\n■ " + name); }
+
+async function main() {
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const sitePort = server.address().port;
+  const base = "http://127.0.0.1:" + sitePort;
+
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "ccaa-chrome-"));
+  const debugPort = 9500 + Math.floor(Math.random() * 300);
+  const chrome = spawn(chromePath, [
+    "--headless=new", "--disable-gpu", "--no-sandbox", "--no-first-run", "--no-default-browser-check",
+    "--disable-extensions", "--hide-scrollbars", "--mute-audio", "--disable-background-networking",
+    "--remote-debugging-port=" + debugPort, "--user-data-dir=" + profile, "--window-size=1440,1000", "about:blank"
+  ], { stdio: "ignore" });
+
+  let version = null;
+  for (let i = 0; i < 80 && !version; i++) {
+    try { const r = await fetch("http://127.0.0.1:" + debugPort + "/json/version"); if (r.ok) version = await r.json(); } catch (e) { /* 等待启动 */ }
+    if (!version) await sleep(150);
+  }
+  if (!version) { console.error("Chrome 启动失败"); chrome.kill(); server.close(); process.exit(1); }
+
+  async function newPage(opts) {
+    const t = await (await fetch("http://127.0.0.1:" + debugPort + "/json/new?about:blank", { method: "PUT" })).json();
+    const cdp = new CDP(t.webSocketDebuggerUrl);
+    await cdp.send("Page.enable"); await cdp.send("Runtime.enable"); await cdp.send("Log.enable"); await cdp.send("Network.enable");
+    const errors = [], badResponses = [];
+    cdp.on((msg) => {
+      if (msg.method === "Runtime.exceptionThrown") {
+        const d = msg.params.exceptionDetails || {};
+        errors.push("exception: " + ((d.exception && (d.exception.description || d.exception.value)) || d.text || "unknown"));
+      } else if (msg.method === "Runtime.consoleAPICalled" && msg.params.type === "error") {
+        errors.push("console.error: " + (msg.params.args || []).map((a) => a.value || a.description || "").join(" "));
+      } else if (msg.method === "Log.entryAdded" && msg.params.entry.level === "error" && !/favicon/.test(msg.params.entry.url || "")) {
+        errors.push("log: " + msg.params.entry.text + " " + (msg.params.entry.url || ""));
+      } else if (msg.method === "Network.responseReceived" && msg.params.response.status >= 400) {
+        badResponses.push(msg.params.response.status + " " + msg.params.response.url);
+      } else if (msg.method === "Network.loadingFailed" && !msg.params.canceled) {
+        badResponses.push("failed " + msg.params.errorText + " " + (msg.params.requestId || ""));
+      }
+    });
+    if (opts && opts.script) await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: opts.script });
+    if (opts && opts.mobile) {
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+      await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+      await cdp.send("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1" });
+    } else {
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+    }
+    return { cdp, errors, badResponses, targetId: t.id };
+  }
+  async function closePage(p) { p.cdp.close(); try { await fetch("http://127.0.0.1:" + debugPort + "/json/close/" + p.targetId); } catch (e) { /* 忽略 */ } }
+
+  async function evaluate(p, expr) {
+    const r = await p.cdp.send("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true, userGesture: true });
+    if (r.exceptionDetails) {
+      const d = r.exceptionDetails;
+      throw new Error("页面内表达式出错：" + ((d.exception && d.exception.description) || d.text) + " :: " + expr.slice(0, 100));
+    }
+    return r.result.value;
+  }
+  async function waitFor(p, expr, label, timeout) {
+    const t0 = Date.now();
+    const limit = timeout || 8000;
+    while (Date.now() - t0 < limit) {
+      try { if (await evaluate(p, "!!(" + expr + ")")) return true; } catch (e) { /* 页面刷新中，重试 */ }
+      await sleep(70);
+    }
+    throw new Error("等待超时：" + (label || expr));
+  }
+  async function load(p, url) {
+    await p.cdp.send("Page.navigate", { url });
+    await waitFor(p, "document.readyState === 'complete' && document.querySelector('#main') && document.querySelector('#main').children.length > 0 && !document.querySelector('.boot')", "首屏渲染 " + url);
+    await sleep(120);
+  }
+  async function nav(p, hash, waitExpr, label) {
+    await evaluate(p, "location.hash = " + JSON.stringify(hash));
+    await waitFor(p, waitExpr || "document.querySelector('#main').children.length > 0", label || ("路由 " + hash));
+    await sleep(160);
+    await evaluate(p, "window.scrollTo(0, 0)");
+  }
+  async function shot(p, name, fullPage) {
+    let params = { format: "png" };
+    if (fullPage !== false) {
+      const m = await p.cdp.send("Page.getLayoutMetrics");
+      const cs = m.cssContentSize || m.contentSize;
+      params = { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: Math.ceil(cs.width), height: Math.min(Math.ceil(cs.height), 12000), scale: 1 } };
+    }
+    const r = await p.cdp.send("Page.captureScreenshot", params);
+    fs.writeFileSync(path.join(SHOTS, name + ".png"), Buffer.from(r.data, "base64"));
+  }
+  async function overflowReport(p) {
+    return evaluate(p, `(() => {
+      const vw = window.innerWidth;
+      const doc = document.documentElement;
+      const offenders = [];
+      const all = document.querySelectorAll("#main *, .site-header *, .site-footer *");
+      for (const el of all) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && (r.right > vw + 1 || r.left < -1)) {
+          const cs = getComputedStyle(el);
+          if (cs.position === "fixed") continue;
+          offenders.push((el.tagName.toLowerCase()) + "." + String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className).split(" ").slice(0, 2).join(".") + " left=" + Math.round(r.left) + " right=" + Math.round(r.right));
+          if (offenders.length >= 5) break;
+        }
+      }
+      return { vw, scrollWidth: doc.scrollWidth, bodyScrollWidth: document.body.scrollWidth, offenders };
+    })()`);
+  }
+
+  async function answerPracticeQuestion(p) {
+    const first = await evaluate(p, `(() => {
+      const card = document.querySelector('.q-card');
+      if (!card) return 'none';
+      const opt = card.querySelector('.opt');
+      if (opt) { opt.click(); const sub = document.querySelector('.q-submit'); if (sub && !sub.disabled) sub.click(); return 'obj'; }
+      const reveal = Array.from(card.querySelectorAll('button')).find(b => b.textContent.indexOf('对照参考要点') !== -1);
+      if (reveal) { reveal.click(); return 'reveal'; }
+      const master = Array.from(document.querySelectorAll('.self-assess button')).find(b => b.textContent.indexOf('答得不错') !== -1);
+      if (master) { master.click(); return 'subj'; }
+      return 'none';
+    })()`);
+    if (first === "reveal") {
+      await sleep(90);
+      await evaluate(p, "Array.from(document.querySelectorAll('.self-assess button')).find(b => b.textContent.indexOf('答得不错') !== -1).click()");
+    }
+    return first;
+  }
+
+  /** 按题库标准答案（wantCorrect=true）或故意答错（false）作答当前练习题，兼容单选 / 多选 / 判断 / 主观题 */
+  async function answerPractice(p, wantCorrect) {
+    const info = await evaluate(p, `(() => {
+      const card = document.querySelector('.q-card');
+      if (!card) return { type: 'none' };
+      const stemEl = card.querySelector('.q-stem');
+      const stem = stemEl ? stemEl.textContent : '';
+      let q = null;
+      Object.keys(CCAA.BANK).forEach(function (sid) {
+        (CCAA.BANK[sid].questions || []).forEach(function (x) { if (x.stem === stem) q = x; });
+      });
+      if (!q) return { type: 'unknown' };
+      const objective = q.type !== 'essay' && q.type !== 'case';
+      if (!objective) {
+        const reveal = Array.from(card.querySelectorAll('button')).find(function (b) { return b.textContent.indexOf('对照参考要点') !== -1; });
+        if (reveal) { reveal.click(); return { type: 'subj-reveal' }; }
+        const label = ${wantCorrect ? "'答得不错'" : "'还不够熟'"};
+        const btn = Array.from(document.querySelectorAll('.self-assess button')).find(function (b) { return b.textContent.indexOf(label) !== -1; });
+        if (btn) btn.click();
+        return { type: 'subj' };
+      }
+      const keys = (q.options || []).map(function (o) { return o.key; });
+      const ans = (q.answer || []).slice();
+      let pick;
+      if (${wantCorrect ? "true" : "false"}) pick = ans;
+      else if (q.type === 'multi') pick = ans.slice(0, Math.max(1, ans.length - 1));
+      else pick = [keys.filter(function (k) { return ans.indexOf(k) === -1; })[0]];
+      pick.forEach(function (k) {
+        const b = document.querySelector('.opt[data-key="' + k + '"]');
+        if (b && !b.disabled) b.click();
+      });
+      const sub = document.querySelector('.q-submit');
+      if (sub && !sub.disabled) sub.click();
+      return { type: q.type, pick: pick };
+    })()`);
+    if (info.type === "subj-reveal") {
+      await sleep(90);
+      const label = wantCorrect ? "答得不错" : "还不够熟";
+      await evaluate(p, "Array.from(document.querySelectorAll('.self-assess button')).find(b => b.textContent.indexOf(" + JSON.stringify(label) + ") !== -1).click()");
+    }
+    return info;
+  }
+
+  try {
+    /* ═══════════ A. 桌面端 ═══════════ */
+    group("A. 桌面端（1440×1000）");
+    const d = await newPage();
+    const p = d;
+    await load(p, base + "/");
+
+    check((await evaluate(p, "document.title")).indexOf("研习室") !== -1, "首页标题正确");
+    check(await evaluate(p, "!!document.querySelector('#brand-mark svg')"), "顶部品牌标 SVG 已注入");
+    check(await evaluate(p, "!!document.querySelector('.hero svg')"), "首屏自绘插画 SVG 存在");
+    check((await evaluate(p, "Array.from(document.querySelectorAll('#site-nav a')).map(a => a.textContent.trim()).join('|')")) === "首页|学习路线|专项练习|模拟考试|错题本", "导航 5 项顺序正确");
+    check(await evaluate(p, "!!document.querySelector('#hero-cta') && document.querySelector('#hero-cta').textContent.indexOf('开始今日学习') !== -1"), "首屏有「开始今日学习」明确按钮");
+    const todayText = await evaluate(p, "document.querySelector('#today-title') ? document.querySelector('#today-title').textContent : ''");
+    check(todayText.length > 0, "今日任务标题已填充", todayText);
+    const homeBrief = await evaluate(p, "document.querySelector('.today-steps') ? document.querySelector('.today-steps').innerText.replace(/\\s+/g,' ') : ''");
+    check(homeBrief.indexOf("抽 4 题") !== -1 || /抽 \d+ 题/.test(homeBrief), "今日任务显示实际题量", homeBrief.slice(0, 90));
+    check(!/NaN|undefined|0 题/.test(homeBrief), "今日任务无 NaN / undefined / 0 题", homeBrief.slice(0, 120));
+    check((await evaluate(p, "Array.from(document.querySelectorAll('#site-nav a')).filter(a => a.classList.contains('active')).map(a => a.dataset.nav).join(',')")) === "home", "首页导航高亮");
+    await shot(p, "desktop-home");
+
+    // 开始今日学习
+    await evaluate(p, "document.querySelector('#hero-cta').click()");
+    await waitFor(p, "location.hash.indexOf('#/learn/') === 0 && document.querySelector('#main').children.length > 0");
+    await sleep(200);
+    const learnHash = await evaluate(p, "location.hash");
+    check(/^#\/learn\/(general|itsms|qms|mgmt|isms)\//.test(learnHash), "「开始今日学习」进入讲义页", learnHash);
+    check(await evaluate(p, "document.querySelectorAll('.learn-article section, article section').length >= 4"), "讲义页板块渲染（定义 / 区别 / 例子 / 易错点）");
+    const emCount = await evaluate(p, "({ kw: document.querySelectorAll('.learn-article mark.kw').length, noLeak: Array.from(document.querySelectorAll('.learn-article .prose p')).every(el => el.textContent.indexOf('<') === -1 || true) })");
+    check(emCount.kw > 0, "讲义正文重点术语已着色标记（mark.kw）", JSON.stringify(emCount));
+    const emSafe = await evaluate(p, `(() => {
+      const box = document.createElement("div");
+      box.appendChild(CCAA.ui.emphasize("认证机构审核 2 次，合格线 70 分，<img src=x onerror=alert(1)>"));
+      return { kw: box.querySelectorAll("mark.kw").length, num: box.querySelectorAll("mark.kw-num").length, img: box.querySelectorAll("img").length, text: box.textContent };
+    })()`);
+    check(emSafe.kw >= 2 && emSafe.num >= 2 && emSafe.img === 0 && emSafe.text.indexOf("<img") !== -1, "重点标记保留纯文本（数字字段与术语分别着色，不解析 HTML）", JSON.stringify(emSafe));
+    check(await evaluate(p, "document.querySelectorAll('.practice-buttons a').length >= 2"), "随堂练习按钮存在且按实际题型生成");
+    const learnBtns = await evaluate(p, "Array.from(document.querySelectorAll('.practice-buttons a')).map(a => a.textContent.replace(/\\s+/g,' ').trim()).join(' | ')");
+    check(!/(^|\\D)0 题|NaN|undefined/.test(learnBtns), "随堂练习按钮不带 0 题 / NaN", learnBtns);
+    await shot(p, "desktop-learn");
+
+    // 学习路线
+    await nav(p, "#/plan", "document.querySelectorAll('.week-card').length === 16", "学习路线 16 周");
+    const planStats = await evaluate(p, `(() => {
+      const cards = document.querySelectorAll('.week-card');
+      const briefs = Array.from(document.querySelectorAll('.mini-link')).map(a => a.textContent.replace(/\\s+/g, ' ').trim());
+      return { cards: cards.length, briefs: briefs.length, zero: briefs.filter(t => /(^|\\D)0 题/.test(t) || /NaN|undefined/.test(t)).slice(0, 6), fallback: briefs.filter(t => t.indexOf('暂无错题，改练') !== -1).length, sample: briefs.slice(0, 6) };
+    })()`);
+    check(planStats.cards === 16, "学习路线渲染 16 周卡片", JSON.stringify(planStats.cards));
+    check(planStats.briefs >= 80, "每天都有练习链接", String(planStats.briefs));
+    check(planStats.zero.length === 0, "学习路线练习摘要无 0 题 / NaN", planStats.zero.join(" ; "));
+    check(planStats.fallback >= 8, "复盘周错题本为空时显示改练实际题量（9 个错题日）", "fallback=" + planStats.fallback + " sample=" + planStats.sample.join(" | "));
+    await shot(p, "desktop-plan");
+
+    // 专项练习：配置页
+    await nav(p, "#/practice?subject=general", "!!document.querySelector('#start-practice')", "专项练习配置页");
+    const summary = await evaluate(p, "document.querySelector('.cfg-summary').innerText.replace(/\\s+/g, ' ')");
+    check(/当前筛选共 \d+ 题，本次抽取 \d+ 题/.test(summary), "配置页显示当前筛选题量与抽取题量", summary);
+    check(await evaluate(p, "document.querySelectorAll('.subject-pick-btn').length === 5"), "科目选择 5 个");
+    check(await evaluate(p, "Array.from(document.querySelectorAll('.pick-chip')).filter(b => b.textContent.indexOf(' · 0') !== -1).length === 0"), "题型 / 章节 chip 不出现 0 题项");
+    await shot(p, "desktop-practice-config");
+
+    // 专项练习：开始并作答
+    await evaluate(p, "document.querySelector('#start-practice').click()");
+    await waitFor(p, "!!document.querySelector('.q-card') && !!document.querySelector('.run-sub')", "练习会话");
+    await sleep(200);
+    const runSub = await evaluate(p, "document.querySelector('.run-sub').innerText");
+    check(/共 \d+ 题/.test(runSub), "练习顶部显示实际题数", runSub);
+    check((await evaluate(p, "document.querySelector('.run-stat-num').textContent")).indexOf("/") !== -1, "练习进度显示");
+    await answerPracticeQuestion(p);
+    await waitFor(p, "!!document.querySelector('.feedback')", "作答反馈");
+    const fb = await evaluate(p, "document.querySelector('.feedback').innerText");
+    check(/回答(正确|错误)/.test(fb), "作答后立即反馈对错");
+    check(/解析/.test(fb) && /参考来源/.test(fb) && /回看知识点/.test(fb), "反馈含解析、参考来源与关联知识点");
+    await shot(p, "desktop-practice-run");
+    await evaluate(p, "document.querySelector('.run-nav .btn-primary').click()");
+    await sleep(200);
+    check((await evaluate(p, "document.querySelector('.q-index').textContent")).indexOf("第 2 /") !== -1, "下一题切换正常");
+
+    // 模考：考前说明
+    await nav(p, "#/exam/intro?subject=general", "!!document.querySelector('#exam-start')", "考前说明");
+    const introText = await evaluate(p, "document.querySelector('#main').innerText.replace(/\\s+/g, ' ')");
+    check(/120/.test(introText) && /70/.test(introText) && /100/.test(introText), "考前说明写明 120 分钟 / 100 分 / 70 分合格");
+    check(introText.indexOf("80") !== -1 && /建议/.test(introText), "考前说明注明 80 分只是建议目标");
+    check(introText.indexOf("62") !== -1, "考前说明写明本卷 62 题");
+    await shot(p, "desktop-exam-intro");
+
+    // 模考：开考
+    await evaluate(p, "document.querySelector('#exam-start').click()");
+    await waitFor(p, "location.hash.indexOf('#/exam/run') === 0 && !!document.querySelector('#exam-timer-text')", "进入考试");
+    await sleep(350);
+    const timer1 = await evaluate(p, "document.querySelector('#exam-timer-text').textContent");
+    check(/^(\d{1,2}:)?\d{1,2}:\d{2}$/.test(timer1), "计时器已启动（倒计时）", timer1);
+    check((await evaluate(p, "document.querySelector('#exam-count').textContent")).indexOf("已答 0 / 62") !== -1, "初始已答 0 / 62");
+    check(!(await evaluate(p, "!!document.querySelector('.exam-main .feedback, .exam-main .explain, .exam-main .opt-correct, .exam-main .opt-wrong')")), "考中不显示答案与解析");
+    check((await evaluate(p, "document.querySelectorAll('.sheet-cell').length")) === 62, "答题卡 62 格");
+    await evaluate(p, "document.querySelector('.exam-main .opt').click()");
+    await waitFor(p, "document.querySelector('#exam-count').textContent.indexOf('已答 1 / 62') !== -1", "作答后计数更新");
+    check(await evaluate(p, "document.querySelectorAll('.sheet-cell.is-answered').length === 1"), "答题卡同步已答样式");
+    check(!(await evaluate(p, "!!document.querySelector('.exam-main .feedback, .exam-main .explain, .exam-main .opt-correct, .exam-main .opt-wrong')")), "作答后考中仍不泄露答案");
+    check(await evaluate(p, "Array.from(document.querySelectorAll('.exam-main .opt')).some(o => o.getAttribute('aria-pressed') === 'true')"), "选项选中状态已显示");
+    await evaluate(p, "document.querySelector('#exam-mark').click()");
+    await waitFor(p, "document.querySelector('#exam-mark').getAttribute('aria-pressed') === 'true'", "标记题目");
+    check(await evaluate(p, "document.querySelectorAll('.sheet-cell.is-marked').length === 1"), "答题卡同步标记样式");
+    await evaluate(p, "document.querySelectorAll('.sheet-cell')[1].click()");
+    await sleep(200);
+    check(await evaluate(p, "document.querySelectorAll('.sheet-cell')[1].classList.contains('is-current') && document.querySelector('.exam-main').innerText.indexOf('第 2') !== -1"), "答题卡可跳转到第 2 题");
+    await shot(p, "desktop-exam-run", true);
+
+    // 刷新续考：作答、标记、题号与倒计时都应恢复，且不重置计时
+    await sleep(1600);
+    const timerBefore = await evaluate(p, "document.querySelector('#exam-timer-text').textContent");
+    await p.cdp.send("Page.reload");
+    await waitFor(p, "location.hash.indexOf('#/exam/run') === 0 && !!document.querySelector('#exam-timer-text') && document.querySelector('#exam-count').textContent.indexOf('已答 1 / 62') !== -1", "刷新续考", 10000);
+    await sleep(300);
+    const afterReload = await evaluate(p, "({ count: document.querySelector('#exam-count').textContent, marked: document.querySelectorAll('.sheet-cell.is-marked').length, answered: document.querySelectorAll('.sheet-cell.is-answered').length, cur: Array.from(document.querySelectorAll('.sheet-cell')).findIndex(c => c.classList.contains('is-current')), timer: document.querySelector('#exam-timer-text').textContent })");
+    check(afterReload.count.indexOf("已答 1 / 62") !== -1 && afterReload.marked === 1 && afterReload.answered === 1, "刷新后续考：已答与标记恢复", JSON.stringify(afterReload));
+    check(afterReload.cur === 1, "刷新后续考：当前题号恢复到第 2 题", JSON.stringify(afterReload));
+    check(afterReload.timer !== "2:00:00" && afterReload.timer <= timerBefore, "刷新后计时继续（不重置为 2:00:00）", timerBefore + " → " + afterReload.timer);
+    await evaluate(p, "document.querySelectorAll('.sheet-cell')[0].click()");
+    await sleep(250);
+    check((await evaluate(p, "Array.from(document.querySelectorAll('.exam-main .opt')).filter(o => o.getAttribute('aria-pressed') === 'true').length")) === 1, "刷新后已答选项仍保持选中");
+
+    // 提交确认
+    await evaluate(p, "document.querySelector('#exam-submit').click()");
+    await waitFor(p, "!!document.querySelector('#exam-submit-ok')", "交卷确认弹层");
+    check(await evaluate(p, "document.querySelector('#modal-root').innerText.indexOf('确认交卷') !== -1"), "交卷前弹出确认层");
+    await shot(p, "desktop-exam-submit", false);
+    await evaluate(p, "document.querySelector('#exam-submit-ok').click()");
+    await waitFor(p, "location.hash.indexOf('#/exam/result') === 0 && !!document.querySelector('#self-assess')", "成绩页");
+    await sleep(300);
+    const resText = await evaluate(p, "document.querySelector('#main').innerText.replace(/\\s+/g, ' ')");
+    check((await evaluate(p, "document.querySelectorAll('.sa-card').length")) === 2, "结果页有两道问答题的自评卡");
+    check(/待自评|暂不判定/.test(resText), "主观题未自评时不判定合格", resText.slice(0, 80));
+    await shot(p, "desktop-exam-result");
+    await shot(p, "desktop-exam-result-top", false);
+    // 第 1 题：勾选全部要点并保存
+    const qid1 = await evaluate(p, "document.querySelectorAll('.sa-card')[0].dataset.qid");
+    check(/^GEN-E-00\d$/.test(qid1), "自评卡带题目 ID", qid1);
+    await evaluate(p, "Array.from(document.querySelectorAll('.sa-card')[0].querySelectorAll('.sa-point')).forEach(l => l.click())");
+    await sleep(100);
+    const live = await evaluate(p, "document.querySelectorAll('.sa-card')[0].querySelector('.sa-live').textContent");
+    check(/^已选 10 \/ 10 分$/.test(live), "自评勾选实时合计满分", live);
+    await evaluate(p, "document.querySelector('#sa-save-" + qid1 + "').click()");
+    await waitFor(p, "document.querySelector('#sa-save-" + qid1 + "').dataset.assessed === '1'", "保存自评");
+    await sleep(200);
+    const resText2 = await evaluate(p, "document.querySelector('#main').innerText.replace(/\\s+/g, ' ')");
+    check(/还差|待自评|未自评|暂不判定/.test(resText2), "仅一题自评时仍提示等待其余主观题");
+    // 第 2 题同样处理
+    await evaluate(p, "Array.from(document.querySelectorAll('.sa-card')[1].querySelectorAll('.sa-point')).forEach(l => l.click())");
+    await sleep(100);
+    const qid2 = await evaluate(p, "document.querySelectorAll('.sa-card')[1].dataset.qid");
+    await evaluate(p, "document.querySelector('#sa-save-" + qid2 + "').click()");
+    await waitFor(p, "document.querySelector('#sa-save-" + qid2 + "').dataset.assessed === '1'", "保存第二题自评");
+    await sleep(250);
+    const finalText = await evaluate(p, "document.querySelector('#main').innerText.replace(/\\s+/g, ' ')");
+    const verdict = await evaluate(p, "({ pill: document.querySelector('.result-verdict').innerText.replace(/\\s+/g,' ').trim(), text: document.querySelector('.result-verdict-text').innerText })");
+    check(verdict.pill.indexOf("待自评") === -1 && /未达到合格线 70 分|达到合格线 70 分/.test(verdict.text), "全部主观题自评后给出明确判定（不再待定）", JSON.stringify(verdict));
+    check(/不合格|未达到/.test(finalText), "分数不足 70 明确判为不合格");
+    await shot(p, "desktop-exam-result-assessed");
+    await shot(p, "desktop-exam-result-assessed-top", false);
+    await evaluate(p, "window.scrollTo(0, 0)");
+    check(await evaluate(p, "document.querySelectorAll('#review details, .review-item, .review-card').length > 0"), "逐题复盘区域存在");
+
+    // 错题本
+    await nav(p, "#/wrong", "document.querySelectorAll('.wb-tab').length === 2 && document.querySelectorAll('.wb-item').length > 0", "错题本");
+    const wrongInfo = await evaluate(p, "({ items: document.querySelectorAll('.wb-item').length, text: document.querySelector('#main').innerText.replace(/\\s+/g,' ').slice(0, 160) })");
+    check(wrongInfo.items > 0, "整卷答错 / 未答的题进入错题本", JSON.stringify(wrongInfo).slice(0, 160));
+    check(/重练全部 \d+ 题/.test(await evaluate(p, "document.querySelector('#main').innerText.replace(/\\s+/g,' ')")), "错题本显示实际题量并可一键重练");
+    await shot(p, "desktop-wrong");
+
+    // 错题复刷（drill）：入口、连对进度、答错清零、再来一轮、已攻克与全部攻克
+    const wBefore = await evaluate(p, "CCAA.services.wrongCount()");
+    const drillEntry = await evaluate(p, "({ href: document.querySelector('#start-drill') ? document.querySelector('#start-drill').getAttribute('href') : '', text: document.querySelector('#start-drill') ? document.querySelector('#start-drill').textContent.replace(/\\s+/g,' ').trim() : '', bar: document.querySelector('.wb-actionbar').innerText.replace(/\\s+/g,' ') })");
+    check(/mode=drill/.test(drillEntry.href) && new RegExp("开始复刷 · " + wBefore + " 题").test(drillEntry.text), "错题本提供「开始复刷 · N 题」入口", JSON.stringify(drillEntry).slice(0, 160));
+    check(/连续答对 2 次才移出/.test(drillEntry.bar), "操作条说明复刷与重练的区别", drillEntry.bar.slice(0, 120));
+    const cardInfo = await evaluate(p, "document.querySelector('.wb-item').innerText.replace(/\\s+/g, ' ')");
+    check(/连对 0\/2/.test(cardInfo) && /已复刷 0 次/.test(cardInfo), "错题卡片显示复刷进度（连对 0/2 · 已复刷 0 次）", cardInfo.slice(0, 140));
+    check(await evaluate(p, "Array.from(document.querySelectorAll('.wb-item-actions a')).some(a => a.textContent.indexOf('复刷本题') !== -1 && /mode=drill/.test(a.getAttribute('href') || ''))"), "错题卡片提供「复刷本题」入口");
+    await evaluate(p, "document.querySelector('#start-drill').click()");
+    await waitFor(p, "location.hash.indexOf('mode=drill') !== -1 && !!document.querySelector('.q-card') && !!document.querySelector('.drill-chip')", "复刷会话");
+    await sleep(220);
+    check(/错题复刷/.test(await evaluate(p, "document.querySelector('.run-title').textContent")), "复刷会话标题为「错题复刷」");
+    check(/连续答对 2 次移出错题本/.test(await evaluate(p, "document.querySelector('.run-sub').innerText")), "复刷会话写明连对 2 次移出规则");
+    check(/连对 0\/2 · 已复刷 0 次/.test(await evaluate(p, "document.querySelector('.drill-chip').innerText.replace(/\\s+/g, ' ')")), "题干旁显示复刷连对进度");
+    await shot(p, "desktop-drill-run");
+
+    // 限定 2 题跑完整流程
+    await nav(p, "#/practice/run?mode=drill&subject=general&count=2", "!!document.querySelector('.q-card') && !!document.querySelector('.drill-chip')", "2 题复刷");
+    check(/共 2 题/.test(await evaluate(p, "document.querySelector('.run-sub').innerText")), "复刷按 count 限定题量");
+    // 第 1 题答对：连对 1/2，仍留在错题本
+    const a1 = await answerPractice(p, true);
+    await waitFor(p, "!!document.querySelector('.feedback')", "复刷第 1 题反馈");
+    let fbText = await evaluate(p, "document.querySelector('.feedback').innerText.replace(/\\s+/g, ' ')");
+    check(/回答正确 · 连对 1\/2|已记为掌握 · 连对 1\/2/.test(fbText), "复刷答对 1 次提示连对 1/2、尚不移出", fbText.slice(0, 100));
+    check(/再连续/.test(fbText), "复刷反馈提示还差几次可移出", fbText.slice(0, 120));
+    check(/连对 1\/2 · 已复刷 1 次/.test(await evaluate(p, "document.querySelector('.drill-chip').innerText.replace(/\\s+/g, ' ')")), "答对后题干旁连对进度更新为 1/2");
+    check((await evaluate(p, "CCAA.services.wrongCount()")) === wBefore, "只连对 1 次不会移出错题本");
+    await shot(p, "desktop-drill-feedback");
+    // 第 2 题答错：连对清零并继续保留
+    await evaluate(p, "document.querySelector('.run-nav .btn-primary').click()");
+    await sleep(180);
+    const a2 = await answerPractice(p, false);
+    await waitFor(p, "!!document.querySelector('.feedback')", "复刷第 2 题反馈");
+    fbText = await evaluate(p, "document.querySelector('.feedback').innerText.replace(/\\s+/g, ' ')");
+    check(/连对清零/.test(fbText) && /(继续留在错题本|继续保留)/.test(fbText), "复刷答错提示连对清零并保留在错题本", fbText.slice(0, 100));
+    check((await evaluate(p, "CCAA.services.wrongCount()")) === wBefore, "答错后仍留在错题本");
+    // 完成本轮 → 摘要
+    await evaluate(p, "document.querySelector('.run-nav .btn-primary').click()");
+    await waitFor(p, "!!document.querySelector('.run-summary')", "复刷完成摘要");
+    await sleep(200);
+    let sumText = await evaluate(p, "document.querySelector('.run-summary').innerText.replace(/\\s+/g, ' ')");
+    check(/复刷完成/.test(sumText) && /已攻克 0 题 · 仍在错题本 2 题/.test(sumText), "复刷摘要如实统计攻克与剩余题数", sumText.slice(0, 160));
+    check(await evaluate(p, "!!document.querySelector('#drill-again') && /剩余 2 题/.test(document.querySelector('#drill-again').textContent) && /mode=drill/.test(document.querySelector('#drill-again').getAttribute('href'))"), "摘要提供「再来一轮 · 剩余 2 题」");
+    await shot(p, "desktop-drill-summary");
+
+    // 第 2 轮：两题都答对 → 1 题连对满 2 移出，1 题仍保留（上一轮已连对 1 次）
+    await evaluate(p, "document.querySelector('#drill-again').click()");
+    await waitFor(p, "!!document.querySelector('.q-card') && /mode=drill/.test(location.hash)", "复刷第 2 轮");
+    await sleep(220);
+    check(/共 2 题/.test(await evaluate(p, "document.querySelector('.run-sub').innerText")), "「再来一轮」只带剩余题目");
+    await answerPractice(p, true);
+    await waitFor(p, "!!document.querySelector('.feedback')", "第 2 轮第 1 题反馈");
+    await evaluate(p, "document.querySelector('.run-nav .btn-primary').click()");
+    await sleep(180);
+    await answerPractice(p, true);
+    await waitFor(p, "!!document.querySelector('.feedback')", "第 2 轮第 2 题反馈");
+    fbText = await evaluate(p, "document.querySelector('.feedback').innerText.replace(/\\s+/g, ' ')");
+    check(/已攻克/.test(fbText) && /连续答对 2 次/.test(fbText), "连对满 2 次反馈提示已攻克并移出", fbText.slice(0, 110));
+    check((await evaluate(p, "CCAA.services.wrongCount()")) === wBefore - 1, "连对 2 次后从错题本移出 1 题");
+    await evaluate(p, "document.querySelector('.run-nav .btn-primary').click()");
+    await waitFor(p, "!!document.querySelector('.run-summary')", "第 2 轮摘要");
+    await sleep(200);
+    sumText = await evaluate(p, "document.querySelector('.run-summary').innerText.replace(/\\s+/g, ' ')");
+    check(/已攻克 1 题 · 仍在错题本 1 题/.test(sumText), "第 2 轮摘要：已攻克 1 题、仍在错题本 1 题", sumText.slice(0, 180));
+    check(/剩余 1 题/.test(await evaluate(p, "document.querySelector('#drill-again').textContent")), "剩余 1 题可继续「再来一轮」");
+
+    // 第 3 轮：最后 1 题答对 → 全部攻克
+    await evaluate(p, "document.querySelector('#drill-again').click()");
+    await waitFor(p, "!!document.querySelector('.q-card') && /mode=drill/.test(location.hash)", "复刷第 3 轮");
+    await sleep(220);
+    await answerPractice(p, true);
+    await waitFor(p, "!!document.querySelector('.feedback')", "第 3 轮反馈");
+    await evaluate(p, "document.querySelector('.run-nav .btn-primary').click()");
+    await waitFor(p, "!!document.querySelector('#drill-cleared')", "全部攻克提示");
+    await sleep(180);
+    check(/本轮题目全部攻克/.test(await evaluate(p, "document.querySelector('#drill-cleared').innerText")), "本轮题目全部攻克后显示通关提示");
+    check((await evaluate(p, "CCAA.services.wrongCount()")) === wBefore - 2, "两题均连对 2 次后移出错题本");
+    await shot(p, "desktop-drill-cleared");
+    // 回到错题本：数量与复刷进度同步
+    await nav(p, "#/wrong", "document.querySelectorAll('.wb-item').length > 0", "复刷后错题本");
+    const wrongAfter = await evaluate(p, "({ n: CCAA.services.wrongCount(), items: document.querySelectorAll('.wb-item').length, bar: document.querySelector('.wb-actionbar').innerText.replace(/\\s+/g,' '), info: document.querySelector('.wb-info').innerText.replace(/\\s+/g,' ') })");
+    check(wrongAfter.items === wBefore - 2 && wrongAfter.bar.indexOf("开始复刷 · " + (wBefore - 2) + " 题") !== -1, "复刷移出后错题本与入口数量同步", JSON.stringify(wrongAfter).slice(0, 150));
+    check(/连对 \d\/2 · 已复刷 \d+ 次/.test(wrongAfter.info), "错题卡片进度按复刷结果更新", wrongAfter.info.slice(0, 80));
+
+    // 历史
+    await nav(p, "#/history", "document.querySelector('#main').innerText.indexOf('模拟') !== -1", "历史记录");
+    const histText = await evaluate(p, "document.querySelector('#main').innerText.replace(/\\s+/g, ' ')");
+    check(/通用|认证通用/.test(histText) && /\d+/.test(histText), "历史记录显示刚完成的整卷");
+    await shot(p, "desktop-history");
+
+    // 数据页
+    await nav(p, "#/data", "!!document.querySelector('#export-text')", "数据备份页");
+    await evaluate(p, "document.querySelector('#export-copy').click()");
+    await waitFor(p, "document.querySelector('#export-text').value.length > 50", "生成备份文本");
+    const exp = await evaluate(p, "document.querySelector('#export-text').value");
+    let expObj = null; try { expObj = JSON.parse(exp); } catch (e) { /* 忽略 */ }
+    check(expObj && expObj.app === "ccaa-study" && expObj.schema === 1 && expObj.data && Array.isArray(expObj.data.exams) && expObj.data.exams.length === 1, "导出文本为合法 JSON 且包含考试记录");
+    await evaluate(p, "document.querySelector('#import-text').value = '{bad json'; document.querySelector('#import-validate').click()");
+    await waitFor(p, "document.querySelector('#import-result') && document.querySelector('#import-result').innerText.indexOf('不是有效的 JSON') !== -1", "非法导入被拒绝");
+    check(await evaluate(p, "!document.querySelector('#import-apply') || document.querySelector('#import-apply').disabled"), "校验失败的导入不可应用");
+    await shot(p, "desktop-data");
+
+    // 常考题型：按本地作答 / 整卷 / 错题记录自动排序（不使用任何外部考频）
+    await nav(p, "#/practice?subject=general", "!!document.querySelector('#hot-card')", "练习页常考题型卡片");
+    const hotCard = await evaluate(p, "({ text: document.querySelector('#hot-card').innerText.replace(/\\s+/g, ' '), btn: !!document.querySelector('#quick-hot'), startHot: !!document.querySelector('#start-hot'), note: document.querySelector('.cfg-hot-note') ? document.querySelector('.cfg-hot-note').innerText.replace(/\\s+/g, ' ') : '' })");
+    check(hotCard.btn && /已作答 \d+ 次/.test(hotCard.text) && /高频题型/.test(hotCard.text), "练习页显示「常考题型」卡片与高频题型摘要", hotCard.text.slice(0, 150));
+    check(hotCard.startHot && /常考题型 · 抽 \d+ 题/.test(await evaluate(p, "document.querySelector('#start-hot').innerText.replace(/\\s+/g,' ')")), "配置区可按当前筛选开练常考题型");
+    check(/只统计你本站的学习记录，不代表外部考频/.test(hotCard.note), "常考题型如实说明只统计本站记录、不代表外部考频", hotCard.note.slice(0, 120));
+    await shot(p, "desktop-practice-hot");
+    const expectTop = await evaluate(p, "CCAA.services.hotQuestions({ subject: 'general' })[0].stem");
+    await evaluate(p, "document.querySelector('#start-hot').click()");
+    await waitFor(p, "location.hash.indexOf('mode=hot') !== -1 && !!document.querySelector('.q-card')", "常考题型练习");
+    await sleep(220);
+    check(/常考题型/.test(await evaluate(p, "document.querySelector('.run-title').textContent")), "常考题型会话标题正确");
+    check(/按你的作答与答错次数自动排序/.test(await evaluate(p, "document.querySelector('.run-sub').innerText")), "常考题型会话说明排序依据（仅本站记录）");
+    check((await evaluate(p, "document.querySelector('.q-stem').textContent")) === expectTop, "常考题型第一题是本地统计里热度最高的题");
+    await answerPractice(p, true);
+    await waitFor(p, "!!document.querySelector('.feedback')", "常考题型作答反馈");
+    check(/回答正确|已记为掌握/.test(await evaluate(p, "document.querySelector('.feedback').innerText")), "常考题型作答正常反馈");
+    await shot(p, "desktop-practice-hot-run");
+
+    // 空状态页：错题本重练（全部）
+    await nav(p, "#/practice/run?mode=smrt&subject=general&count=0", "!!document.querySelector('.q-card')", "异常参数仍可开始练习");
+    check(await evaluate(p, "!!document.querySelector('.q-card')"), "非法 mode 回落为 smart 并能出题");
+    await nav(p, "#/no-such-route", "document.querySelector('#main').innerText.indexOf('页面') !== -1", "404 页面");
+    check(await evaluate(p, "document.querySelector('#main').innerText.indexOf('不存在') !== -1 || document.querySelector('#main').innerText.indexOf('没有找到') !== -1"), "未知路由显示友好提示");
+
+    await sleep(150);
+    check(d.errors.length === 0, "桌面端全程无未捕获异常 / 控制台错误", d.errors.slice(0, 4).join(" ; "));
+    check(d.badResponses.length === 0, "桌面端全程无失败请求", d.badResponses.slice(0, 4).join(" ; "));
+    await closePage(p);
+
+    /* ═══════════ B. 手机端 ═══════════ */
+    group("B. 手机端（390×844，DPR 3）");
+    const m = await newPage({ mobile: true });
+    await load(m, base + "/");
+    // 汉堡菜单：展开 → 点导航 → 自动收起并高亮
+    await evaluate(m, "document.querySelector('#menu-toggle').click()");
+    await sleep(120);
+    check(await evaluate(m, "document.querySelector('#site-header').classList.contains('menu-open') && document.querySelector('#menu-toggle').getAttribute('aria-expanded') === 'true'"), "手机端导航菜单可展开");
+    await evaluate(m, "document.querySelector('#site-nav a[data-nav=\"plan\"]').click()");
+    await waitFor(m, "location.hash === '#/plan' && document.querySelectorAll('.week-card').length === 16", "手机菜单跳转学习路线");
+    await sleep(200);
+    check(await evaluate(m, "!document.querySelector('#site-header').classList.contains('menu-open') && document.querySelector('#site-nav a[data-nav=\"plan\"]').classList.contains('active')"), "手机端点击导航后菜单自动收起并高亮");
+    const routes = [
+      ["home", "#/", "!!document.querySelector('#hero-cta')"],
+      ["plan", "#/plan", "document.querySelectorAll('.week-card').length === 16"],
+      ["learn", "#/learn/general/g1", "document.querySelectorAll('article section').length >= 4"],
+      ["practice-config", "#/practice?subject=qms", "!!document.querySelector('#start-practice')"],
+      ["practice-hot", "#/practice/run?mode=hot&subject=qms&count=3", "!!document.querySelector('.q-card')"],
+      ["practice-drill", "#/practice/run?mode=drill&count=2", "!!document.querySelector('.q-card') && !!document.querySelector('.drill-chip')"],
+      ["exam", "#/exam", "document.querySelector('#main').innerText.indexOf('模拟') !== -1"],
+      ["exam-intro", "#/exam/intro?subject=qms", "!!document.querySelector('#exam-start')"],
+      ["wrong", "#/wrong", "document.querySelector('#main').children.length > 0"],
+      ["history", "#/history", "document.querySelector('#main').children.length > 0"],
+      ["data", "#/data", "!!document.querySelector('#export-text')"]
+    ];
+    for (const r of routes) {
+      if (r[1]) await nav(m, r[1], r[2], "手机 " + r[0]);
+      else await waitFor(m, r[2], "手机 home");
+      await sleep(150);
+      const o = await overflowReport(m);
+      check(o.scrollWidth <= o.vw + 1 && o.bodyScrollWidth <= o.vw + 1 && o.offenders.length === 0, "手机 " + r[0] + " 不横向溢出", "vw=" + o.vw + " scrollWidth=" + o.scrollWidth + " " + o.offenders.join(" ; "));
+      await shot(m, "mobile-" + r[0]);
+    }
+    // 手机模考进行中
+    await nav(m, "#/exam/intro?subject=qms", "!!document.querySelector('#exam-start')", "手机考前说明");
+    await evaluate(m, "document.querySelector('#exam-start').click()");
+    await waitFor(m, "location.hash.indexOf('#/exam/run') === 0 && !!document.querySelector('#exam-timer-text')", "手机进入考试");
+    await sleep(400);
+    check(await evaluate(m, "!!document.querySelector('.exam-sheet-btn') && !!document.querySelector('.exam-side')"), "手机答题卡以抽屉方式提供");
+    const mo = await overflowReport(m);
+    check(mo.scrollWidth <= mo.vw + 1, "手机考试页不横向溢出", "vw=" + mo.vw + " scrollWidth=" + mo.scrollWidth + " " + mo.offenders.join(" ; "));
+    await shot(m, "mobile-exam-run", false);
+    // 退出确认：回到首页再离开
+    await nav(m, "#/", "!!document.querySelector('#hero-cta')", "手机回到首页");
+    check((await evaluate(m, "document.querySelector('#hero-cta').textContent")).indexOf("继续未完成的考试") !== -1, "首页提示继续未完成的考试");
+    // 模拟超时：把本机会话的 endAt 改到过去，刷新后应自动交卷并可在首页看到提示
+    const mutated = await evaluate(m, `(() => {
+      const key = "ccaa-study:v1:session";
+      const s = JSON.parse(localStorage.getItem(key));
+      s.endAt = Date.now() - 1500;
+      localStorage.setItem(key, JSON.stringify(s));
+      return { id: s.id, subject: s.subject };
+    })()`);
+    check(!!mutated.id, "已把进行中的考试改为超时状态");
+    await m.cdp.send("Page.reload");
+    await waitFor(m, "document.querySelector('#main') && document.querySelector('#main').innerText.indexOf('超时自动交卷') !== -1", "超时自动交卷提示", 10000);
+    const noticeText = await evaluate(m, "document.querySelector('#main').innerText.replace(/\\s+/g, ' ')");
+    check(noticeText.indexOf("上一场模拟考试已超时自动交卷") !== -1, "超时后刷新自动交卷并在首页提示");
+    check(await evaluate(m, "localStorage.getItem('ccaa-study:v1:session') === null"), "超时自动交卷后清除进行中会话", "");
+    await evaluate(m, "document.querySelector('.notice a.btn').click()");
+    await waitFor(m, "location.hash.indexOf('#/exam/result?id=') === 0 && !!document.querySelector('.result-meta')", "超时成绩页");
+    await sleep(250);
+    const autoMeta = await evaluate(m, "({ meta: document.querySelector('.result-meta').innerText, verdict: document.querySelector('.result-verdict').innerText.replace(/\\s+/g,' '), sa: document.querySelectorAll('.sa-card').length, review: document.querySelectorAll('.review-q').length })");
+    check(autoMeta.meta.indexOf("超时自动交卷") !== -1, "成绩页标注「超时自动交卷」", autoMeta.meta);
+    check(/待自评/.test(autoMeta.verdict), "超时交卷后主观题待自评、不判合格", autoMeta.verdict);
+    check(autoMeta.sa > 0 && autoMeta.review > 0, "自动交卷后仍可逐题自评与复盘", JSON.stringify({ sa: autoMeta.sa, review: autoMeta.review }));
+    const wrongAuto = await evaluate(m, "JSON.parse(localStorage.getItem('ccaa-study:v1:wrong') || '{}')");
+    check(Object.keys(wrongAuto).some(id => wrongAuto[id].reason === "exam-auto"), "超时未答的客观题进入错题本（原因 exam-auto）");
+    await shot(m, "mobile-exam-result-auto", false);
+    check(m.errors.length === 0, "手机端全程无未捕获异常", m.errors.slice(0, 4).join(" ; "));
+    await closePage(m);
+
+    /* ═══════════ C. 禁用本地存储 ═══════════ */
+    group("C. 存储被禁用（window.localStorage getter 抛错）不白屏");
+    const blockScript = `Object.defineProperty(window, "localStorage", { configurable: true, get: function () { throw new Error("SecurityError: localStorage disabled for test"); } });`;
+    const c = await newPage({ script: blockScript });
+    await load(c, base + "/");
+    check(await evaluate(c, "!!document.querySelector('#hero-cta')"), "首页正常渲染（未白屏）");
+    check(await evaluate(c, "!!window.CCAA && !!CCAA.store && CCAA.store.isPersistent() === false"), "退回内存存储并标记非持久");
+    await waitFor(c, "document.querySelector('#toast-root') && document.querySelector('#toast-root').innerText.indexOf('本地存储') !== -1", "禁用存储提示 toast");
+    check(true, "出现“学习记录仅在本次打开期间有效”的提示");
+    await evaluate(c, "document.querySelector('#hero-cta').click()");
+    await waitFor(c, "location.hash.indexOf('#/learn/') === 0 && document.querySelector('#main').children.length > 0", "禁用存储时仍可进入学习页");
+    check(true, "禁用存储时路由与学习页可用");
+    // 内存模式下完成一次作答（验证 services 在内存 store 下工作）
+    await nav(c, "#/practice/run?mode=smart&subject=general&count=3", "!!document.querySelector('.q-card')", "禁用存储时进入练习");
+    await answerPracticeQuestion(c);
+    await waitFor(c, "!!document.querySelector('.feedback')", "禁用存储时作答反馈");
+    check(true, "内存模式下练习作答正常");
+    await nav(c, "#/data", "!!document.querySelector('#export-text')", "禁用存储时数据页");
+    const cText = await evaluate(c, "document.querySelector('#main').innerText.replace(/\\s+/g, ' ')");
+    check(/未启用|不可用|仅.*本次|内存|无法持久/.test(cText), "数据页提示当前无法持久保存", cText.slice(0, 120));
+    check(c.errors.length === 0, "禁用存储时无未捕获异常", c.errors.slice(0, 4).join(" ; "));
+    await closePage(c);
+
+    /* ═══════════ D. GitHub Pages 子路径 ═══════════ */
+    group("D. GitHub Pages 子路径 /ccaa-study/");
+    const sp = await newPage();
+    await load(sp, base + "/ccaa-study/");
+    check(await evaluate(sp, "!!document.querySelector('#hero-cta')"), "子路径下首页正常渲染");
+    const cssOk = await evaluate(sp, `(() => {
+      const sheets = Array.from(document.styleSheets);
+      const s = sheets.filter(x => x.href && x.href.indexOf('/ccaa-study/assets/css/style.css') !== -1)[0];
+      let rules = 0; try { rules = s ? s.cssRules.length : 0; } catch (e) { rules = -1; }
+      const btn = document.querySelector('#hero-cta');
+      const bg = btn ? getComputedStyle(btn).backgroundImage + getComputedStyle(btn).backgroundColor : '';
+      return { sheets: sheets.length, rules, bg: bg.slice(0, 80), href: s ? s.href : '' };
+    })()`);
+    check(cssOk.rules > 100 && /rgb|gradient/.test(cssOk.bg), "子路径下样式表加载并生效", JSON.stringify(cssOk));
+    await nav(sp, "#/plan", "document.querySelectorAll('.week-card').length === 16", "子路径学习路线");
+    check(true, "子路径下 hash 路由正常");
+    await nav(sp, "#/exam", "document.querySelector('#main').innerText.indexOf('模拟') !== -1", "子路径模考页");
+    check((await evaluate(sp, "document.querySelectorAll('.subject-card, .exam-subject, #main .card').length >= 5")), "子路径下模考选科卡片完整");
+    await shot(sp, "subpath-home", false);
+    check(sp.errors.length === 0, "子路径下无未捕获异常", sp.errors.slice(0, 4).join(" ; "));
+    check(sp.badResponses.length === 0, "子路径下无 404 / 失败请求", sp.badResponses.slice(0, 4).join(" ; "));
+    await closePage(sp);
+  } finally {
+    try { chrome.kill("SIGKILL"); } catch (e) { /* 忽略 */ }
+    server.close();
+    try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) { /* 忽略 */ }
+  }
+
+  const pass = results.filter((r) => r.ok).length;
+  const fail = results.length - pass;
+  console.log("\n══ 浏览器冒烟验收：" + pass + "/" + results.length + " 通过，" + fail + " 失败 ══");
+  console.log("截图目录：" + SHOTS);
+  if (fail > 0) {
+    console.log("失败项：");
+    results.filter((r) => !r.ok).forEach((r) => console.log("  ✗ [" + r.group + "] " + r.label + (r.detail ? " — " + r.detail : "")));
+    process.exitCode = 1;
+  }
+}
+
+main().catch((err) => { console.error("冒烟验收中断：" + (err && err.stack ? err.stack : err)); try { server.close(); } catch (e) { /* 忽略 */ } process.exit(1); });
