@@ -101,165 +101,172 @@
     return span;
   }
 
-  /* ───────────── 品牌标（自绘书本 + 准星） ───────────── */
+  /* ───────────── 品牌标（蓝紫几何书页） ───────────── */
 
   function brandMark(size) {
-    const s = size || 38;
+    const s = size || 32;
     const markup =
       '<svg viewBox="0 0 48 48" width="' + s + '" height="' + s + '" aria-hidden="true" focusable="false">' +
-      '<rect width="48" height="48" rx="13" fill="#c4442b"/>' +
-      '<rect x="1" y="1" width="46" height="46" rx="12" fill="none" stroke="#fff4e2" stroke-opacity=".28"/>' +
-      '<circle cx="24" cy="24" r="13.2" fill="none" stroke="#ffe3bd" stroke-width="1.6" stroke-dasharray="2.6 3.4" stroke-linecap="round"/>' +
-      '<path d="M24 13.2v3.6M24 31.2v3.6M13.2 24h3.6M31.2 24h3.6" stroke="#fffaf0" stroke-width="1.7" stroke-linecap="round"/>' +
-      '<path d="M24 19.4c-2.5-1.5-5.4-1.7-7.8-1.1v11.3c2.4-.6 5.3-.4 7.8 1.1 2.5-1.5 5.4-1.7 7.8-1.1V18.3c-2.4-.6-5.3-.4-7.8 1.1Z" fill="#fffaf0"/>' +
-      '<path d="M24 19.4v11.3" stroke="#c4442b" stroke-width="1.4"/>' +
-      '<circle cx="24" cy="24" r="2.3" fill="#ffd98f"/>' +
+      '<rect width="48" height="48" rx="12" fill="#4b57e0"/>' +
+      '<rect x="1" y="1" width="46" height="46" rx="11" fill="none" stroke="#ffffff" stroke-opacity=".20"/>' +
+      '<path d="M11 15 22.5 12v22L11 37Z" fill="#ffffff"/>' +
+      '<path d="M37 15 25.5 12v22L37 37Z" fill="#c9cdff"/>' +
+      '<path d="M26.5 13.5h7.5v8.6l-3.75-2.7-3.75 2.7Z" fill="#ffb35c"/>' +
       "</svg>";
     return svgFromString(markup);
   }
 
-  /* ───────────── 首页焦点插画：立体教材 + 书签 + 准星（全手绘 SVG） ───────────── */
+  /* ───────────── 五科定制双色线图标（40×40 手绘线条） ───────────── */
 
-  function lyingBook(o) {
-    const w = o.w, hw = w / 2, h = o.h, hh = h / 2, t = o.t;
-    const lines = [];
-    for (let d = 9; d <= t - 12; d += 8) {
-      lines.push('<path d="M0,' + (hh + d) + " L" + hw + "," + (h + d) + '" />');
-      lines.push('<path d="M' + w + "," + (hh + d) + " L" + hw + "," + (h + d) + '" />');
-    }
-    const lip = 9;
-    return (
-      '<g transform="translate(' + o.tx + "," + o.ty + ')">' +
-        // 书脊侧（纸页）：左
-        '<path d="M0,' + hh + " L" + hw + "," + h + " L" + hw + "," + (h + t) + " L0," + (hh + t) + ' Z" fill="' + o.side1 + '"/>' +
-        // 纸页：右
-        '<path d="M' + w + "," + hh + " L" + hw + "," + h + " L" + hw + "," + (h + t) + " L" + w + "," + (hh + t) + ' Z" fill="' + o.side2 + '"/>' +
-        // 纸页纹理
-        '<g fill="none" stroke="' + o.pageLine + '" stroke-width="1.2" opacity=".8">' + lines.join("") + "</g>" +
-        // 封底唇边
-        '<path d="M0,' + (hh + t - lip) + " L" + hw + "," + (h + t - lip) + " L" + hw + "," + (h + t) + " L0," + (hh + t) + ' Z" fill="' + o.lip1 + '"/>' +
-        '<path d="M' + w + "," + (hh + t - lip) + " L" + hw + "," + (h + t - lip) + " L" + hw + "," + (h + t) + " L" + w + "," + (hh + t) + ' Z" fill="' + o.lip2 + '"/>' +
-        // 封面顶面
-        '<path d="M0,' + hh + " L" + hw + ",0 L" + w + "," + hh + " L" + hw + "," + h + ' Z" fill="' + o.cover + '"/>' +
-        // 顶面压印边
-        '<path d="M' + hw * 0.12 + "," + hh + " L" + hw + "," + hh * 0.14 + " L" + (w - hw * 0.12) + "," + hh + " L" + hw + "," + (h - hh * 0.14) + ' Z" fill="none" stroke="#ffffff" stroke-opacity=".16" stroke-width="1.4"/>' +
-        // 封面装帧
-        '<g transform="translate(' + hw + "," + hh + ')">' + o.deco + "</g>" +
-      "</g>"
-    );
+  const SUBJECT_ICONS = {
+    general: { a: "#4755df", b: "#98a1ff", body:
+      '<circle cx="20" cy="15.5" r="8.2" stroke="' + "#4755df" + '" stroke-width="2"/>' +
+      '<path d="M16.2 15.6l2.7 2.7 4.9-5.4" stroke="' + "#4755df" + '" stroke-width="2"/>' +
+      '<path d="M14.8 22.8 13.2 35l6.8-4 6.8 4-1.6-12.2" stroke="' + "#98a1ff" + '" stroke-width="2"/>' +
+      '<path d="M31.5 6.5v4.4M29.3 8.7h4.4" stroke="' + "#98a1ff" + '" stroke-width="2"/>' },
+    itsms: { a: "#0c8f7d", b: "#6fd6c3", body:
+      '<rect x="6" y="7" width="28" height="10" rx="3" stroke="' + "#0c8f7d" + '" stroke-width="2"/>' +
+      '<circle cx="12" cy="12" r="1.5" fill="' + "#0c8f7d" + '"/><path d="M17.5 12h10" stroke="' + "#0c8f7d" + '" stroke-width="2"/>' +
+      '<rect x="6" y="23" width="28" height="10" rx="3" stroke="' + "#6fd6c3" + '" stroke-width="2"/>' +
+      '<circle cx="12" cy="28" r="1.5" fill="' + "#6fd6c3" + '"/><path d="M17.5 28h10" stroke="' + "#6fd6c3" + '" stroke-width="2"/>' +
+      '<path d="M20 17v6" stroke="' + "#0c8f7d" + '" stroke-width="2" stroke-dasharray="2 3"/>' },
+    qms: { a: "#d9821b", b: "#f4bd77", body:
+      '<circle cx="20" cy="20" r="7.4" stroke="' + "#d9821b" + '" stroke-width="2"/>' +
+      '<path d="M16.4 20.3l2.6 2.6 4.7-5.2" stroke="' + "#d9821b" + '" stroke-width="2"/>' +
+      '<path d="M20 3v4.2M20 32.8V37M3 20h4.2M32.8 20H37M8 8l3 3M29 29l3 3M32 8l-3 3M11 29l-3 3" stroke="' + "#f4bd77" + '" stroke-width="2.2"/>' },
+    mgmt: { a: "#7c5cd6", b: "#b8a4f0", body:
+      '<rect x="13" y="5" width="14" height="8" rx="2.5" stroke="' + "#7c5cd6" + '" stroke-width="2"/>' +
+      '<path d="M20 13v6M9 27v-8h22v8M20 19v8" stroke="' + "#7c5cd6" + '" stroke-width="2"/>' +
+      '<rect x="4" y="27" width="10" height="8" rx="2.5" stroke="' + "#b8a4f0" + '" stroke-width="2"/>' +
+      '<rect x="15" y="27" width="10" height="8" rx="2.5" stroke="' + "#b8a4f0" + '" stroke-width="2"/>' +
+      '<rect x="26" y="27" width="10" height="8" rx="2.5" stroke="' + "#b8a4f0" + '" stroke-width="2"/>' },
+    isms: { a: "#2b7fd4", b: "#84c0f4", body:
+      '<path d="M20 4.5 33 9.2v9.4c0 8-5.4 13.4-13 16-7.6-2.6-13-8-13-16V9.2L20 4.5Z" stroke="' + "#2b7fd4" + '" stroke-width="2"/>' +
+      '<rect x="14.6" y="19.4" width="10.8" height="8.4" rx="2.2" stroke="' + "#84c0f4" + '" stroke-width="2"/>' +
+      '<path d="M17.2 19.4v-3a2.8 2.8 0 0 1 5.6 0v3" stroke="' + "#84c0f4" + '" stroke-width="2"/>' +
+      '<circle cx="20" cy="23.4" r="1.4" fill="' + "#2b7fd4" + '"/>' }
+  };
+
+  function subjectIcon(subjectId, size) {
+    const s = size || 38;
+    const def = SUBJECT_ICONS[subjectId] || SUBJECT_ICONS.general;
+    const markup =
+      '<svg viewBox="0 0 40 40" width="' + s + '" height="' + s + '" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+      def.body + "</svg>";
+    return svgFromString(markup);
   }
 
-  function heroArt() {
-    const bottom = lyingBook({
-      tx: 62, ty: 242, w: 340, h: 134, t: 40,
-      cover: "url(#ha-cover-navy)", side1: "#f4ecdb", side2: "#e2d7bf", pageLine: "#cbbd9f",
-      lip1: "#0a1c36", lip2: "#0e2445",
-      deco: '<text x="0" y="-2" text-anchor="middle" font-family="PingFang SC,Microsoft YaHei,sans-serif" font-size="30" font-weight="800" letter-spacing="5" fill="#ffffff">CCAA</text>' +
-            '<rect x="-44" y="10" width="88" height="5" rx="2.5" fill="#2bc9a3"/>' +
-            '<text x="0" y="36" text-anchor="middle" font-family="PingFang SC,Microsoft YaHei,sans-serif" font-size="12" letter-spacing="4" fill="#ffffff" fill-opacity=".62">五科备考讲义</text>'
-    });
-    const middle = lyingBook({
-      tx: 96, ty: 184, w: 308, h: 122, t: 36,
-      cover: "url(#ha-cover-cobalt)", side1: "#f7f0e2", side2: "#e7ddc8", pageLine: "#cfc2a6",
-      lip1: "#1c3ba0", lip2: "#2348b8",
-      deco: '<rect x="-64" y="-15" width="128" height="9" rx="4.5" fill="#ffffff" fill-opacity=".95"/>' +
-            '<rect x="-42" y="3" width="84" height="6" rx="3" fill="#ffffff" fill-opacity=".5"/>' +
-            '<circle cx="-78" cy="-10.5" r="5" fill="#2bc9a3"/>' +
-            '<text x="0" y="34" text-anchor="middle" font-family="PingFang SC,Microsoft YaHei,sans-serif" font-size="13" letter-spacing="3" fill="#ffffff" fill-opacity=".88">学 · 练 · 测</text>'
-    });
-    const top = lyingBook({
-      tx: 124, ty: 128, w: 280, h: 112, t: 32,
-      cover: "url(#ha-cover-white)", side1: "#ffffff", side2: "#e9eff8", pageLine: "#cfd8e6",
-      lip1: "#2f5fe0", lip2: "#3b6ae8",
-      deco: '<circle cx="-82" cy="-8" r="14" fill="#e6f9f3" stroke="#12b58a" stroke-width="2.4"/>' +
-            '<path d="M-88,-8.5 -83,-3 -75.5,-12" fill="none" stroke="#0e9a7f" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>' +
-            '<text x="12" y="-1" text-anchor="middle" font-family="PingFang SC,Microsoft YaHei,sans-serif" font-size="25" font-weight="800" letter-spacing="3" fill="#0f2a52">研习室</text>' +
-            '<rect x="-18" y="14" width="60" height="5" rx="2.5" fill="#2f5fe0" fill-opacity=".85"/>' +
-            '<rect x="-40" y="26" width="104" height="4" rx="2" fill="#0f2a52" fill-opacity=".22"/>'
-    });
+  /* ───────────── 首页今日卡插画：层叠蓝紫远山 · 暖杏圆日 · 白色山径 · 松树飞鸟（全手绘 SVG） ───────────── */
+
+  function landscapeArt() {
+    const trail = [
+      ["M340 148 C336 158 344 160 330 172", 6],
+      ["M330 172 C310 190 350 202 322 224", 10],
+      ["M322 224 C286 246 352 262 300 288", 16],
+      ["M300 288 C252 308 328 332 262 356", 24],
+      ["M262 356 C220 372 300 386 244 404", 34]
+    ];
+    const trailShadow = trail.map(function (t) {
+      return '<path d="' + t[0] + '" stroke="#3742b4" stroke-opacity=".26" stroke-width="' + t[1] + '"/>';
+    }).join("");
+    const trailMain = trail.map(function (t) {
+      return '<path d="' + t[0] + '" stroke="#fffaf2" stroke-width="' + t[1] + '"/>';
+    }).join("");
 
     const svg =
-      '<svg class="hero-art" viewBox="0 0 560 470" role="img" aria-labelledby="hero-art-title">' +
-      "<title id=\"hero-art-title\">插画：一摞立体教材、一本竖立的带书签教材与一枚准星</title>" +
+      '<svg class="today-art" viewBox="0 0 560 400" preserveAspectRatio="xMaxYMid slice" role="img" aria-labelledby="today-art-title" aria-hidden="false">' +
+      '<title id="today-art-title">插画：层叠蓝紫远山、暖杏圆日、薄云、白色蜿蜒山径从前景通向山顶小旗，近景松树与飞鸟</title>' +
       "<defs>" +
-        '<linearGradient id="ha-bg-mint" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d6f6ec"/><stop offset="1" stop-color="#eafbf6" stop-opacity="0"/></linearGradient>' +
-        '<linearGradient id="ha-bg-blue" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9e5ff"/><stop offset="1" stop-color="#eef3ff" stop-opacity="0"/></linearGradient>' +
-        '<linearGradient id="ha-cover-navy" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f4d8a"/><stop offset="1" stop-color="#0b1f3d"/></linearGradient>' +
-        '<linearGradient id="ha-cover-cobalt" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5582f3"/><stop offset="1" stop-color="#2549bd"/></linearGradient>' +
-        '<linearGradient id="ha-cover-white" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e7eef9"/></linearGradient>' +
-        '<linearGradient id="ha-cover-stand" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#26549a"/><stop offset="1" stop-color="#0f2749"/></linearGradient>' +
-        '<linearGradient id="ha-ribbon" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#45ddb8"/><stop offset="1" stop-color="#10b088"/></linearGradient>' +
-        '<linearGradient id="ha-ribbon-long" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2bc9a3"/><stop offset="1" stop-color="#0c9a7c"/></linearGradient>' +
-        '<filter id="ha-soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="13"/></filter>' +
-        '<filter id="ha-shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="14" stdDeviation="10" flood-color="#0c2142" flood-opacity=".22"/></filter>' +
-        '<filter id="ha-shadow-sm" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx="0" dy="7" stdDeviation="7" flood-color="#0c2142" flood-opacity=".22"/></filter>' +
-        '<pattern id="ha-dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.4" fill="#2f5fe0" opacity=".22"/></pattern>' +
+        '<radialGradient id="la-sun-glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffe1b4" stop-opacity=".85"/><stop offset="1" stop-color="#ffe1b4" stop-opacity="0"/></radialGradient>' +
+        '<linearGradient id="la-sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffebc9"/><stop offset="1" stop-color="#ffc88a"/></linearGradient>' +
+        '<linearGradient id="la-far" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9cbfb"/><stop offset="1" stop-color="#a9aef3"/></linearGradient>' +
+        '<linearGradient id="la-mid" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#989cf1"/><stop offset="1" stop-color="#7d83e9"/></linearGradient>' +
+        '<linearGradient id="la-near" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7279e4"/><stop offset="1" stop-color="#5d64db"/></linearGradient>' +
+        '<linearGradient id="la-front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5760d2"/><stop offset="1" stop-color="#4951c6"/></linearGradient>' +
+        '<linearGradient id="la-ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#444dc0"/><stop offset="1" stop-color="#3c44b6"/></linearGradient>' +
       "</defs>" +
 
-      // 背景色块与点阵
-      '<ellipse cx="362" cy="206" rx="214" ry="184" fill="url(#ha-bg-mint)"/>' +
-      '<ellipse cx="156" cy="150" rx="172" ry="140" fill="url(#ha-bg-blue)"/>' +
-      '<circle cx="458" cy="118" r="86" fill="url(#ha-dots)" opacity=".85"/>' +
-      '<circle cx="84" cy="332" r="62" fill="url(#ha-dots)" opacity=".5"/>' +
+      // 暖杏圆日与光晕
+      '<circle cx="408" cy="130" r="82" fill="url(#la-sun-glow)"/>' +
+      '<circle cx="408" cy="130" r="44" fill="url(#la-sun)"/>' +
+      '<circle cx="408" cy="130" r="44" fill="none" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.4"/>' +
 
-      // 轨道虚线
-      '<g fill="none" stroke="#2f5fe0" stroke-opacity=".22" stroke-width="1.6" stroke-dasharray="2 7" stroke-linecap="round">' +
-        '<path d="M64 168c38-74 152-112 262-92"/>' +
-        '<path d="M392 62c78 22 128 88 128 168"/>' +
+      // 薄云
+      '<g fill="#ffffff" opacity=".86" transform="translate(0 22)">' +
+        '<rect x="286" y="72" width="94" height="15" rx="7.5"/><circle cx="318" cy="73" r="15"/><circle cx="348" cy="64" r="21"/><circle cx="376" cy="75" r="13"/>' +
+      "</g>" +
+      '<g fill="#ffffff" opacity=".72">' +
+        '<rect x="452" y="150" width="84" height="12" rx="6"/><circle cx="478" cy="150" r="12"/><circle cx="502" cy="142" r="17"/><circle cx="526" cy="151" r="10"/>' +
+      "</g>" +
+      '<g fill="#ffffff" opacity=".62">' +
+        '<rect x="170" y="98" width="66" height="11" rx="5.5"/><circle cx="194" cy="98" r="11"/><circle cx="216" cy="90" r="14"/>' +
       "</g>" +
 
-      // 地面阴影与虚线环
-      '<ellipse cx="288" cy="420" rx="206" ry="26" fill="#0c2142" opacity=".2" filter="url(#ha-soft)"/>' +
-      '<ellipse cx="288" cy="420" rx="240" ry="34" fill="none" stroke="#2f5fe0" stroke-opacity=".2" stroke-width="1.6" stroke-dasharray="1 9" stroke-linecap="round"/>' +
-
-      // 竖立的书（右后方）
-      '<g filter="url(#ha-shadow)">' +
-        '<path d="M372 118 486 152 486 380 372 346Z" fill="#091a33"/>' +
-        '<path d="M350 128 372 118 372 346 350 356Z" fill="#0b1f3d"/>' +
-        '<path d="M350 128 372 118 486 152 464 162Z" fill="#f3ecdc"/>' +
-        '<path d="M350 128 372 118 486 152 486 380 372 346 372 138 350 148Z" fill="url(#ha-cover-stand)"/>' +
-        '<path d="M372 118 486 152 486 380 372 346Z" fill="url(#ha-cover-stand)"/>' +
-        '<path d="M372 118 486 152 486 160 372 126Z" fill="#ffffff" fill-opacity=".14"/>' +
-        // 封面标签
-        '<path d="M392 152 468 175 468 306 392 283Z" fill="#ffffff" fill-opacity=".95"/>' +
-        '<g transform="rotate(15.9 392 152)">' +
-          '<text x="430" y="186" text-anchor="middle" font-family="PingFang SC,Microsoft YaHei,sans-serif" font-size="24" font-weight="800" letter-spacing="3" fill="#0f2a52">教材</text>' +
-          '<rect x="404" y="202" width="52" height="5" rx="2.5" fill="#2f5fe0" fill-opacity=".8"/>' +
-          '<rect x="412" y="217" width="36" height="4" rx="2" fill="#0f2a52" fill-opacity=".28"/>' +
-          '<rect x="408" y="238" width="44" height="4" rx="2" fill="#2f5fe0" fill-opacity=".35"/>' +
-          '<rect x="418" y="250" width="24" height="4" rx="2" fill="#2f5fe0" fill-opacity=".35"/>' +
-        "</g>" +
-        // 从书顶垂下的长书签
-        '<path d="M424 142 442 147c2 44 0 92-4 132l-10-13-8 15c-4-44-1-92 4-137Z" fill="url(#ha-ribbon-long)"/>' +
-        '<path d="M424 142 442 147c1 10 1 18 1 26l-20-5c0-8 0-16 1-26Z" fill="#ffffff" fill-opacity=".22"/>' +
+      // 飞鸟
+      '<g fill="none" stroke="#27348f" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 10)">' +
+        '<path d="M112 98c4-5 8-5 12 0 4-5 8-5 12 0"/>' +
+        '<path d="M148 78c3.4-4 6.8-4 10 0 3.2-4 6.6-4 10 0"/>' +
+        '<path d="M170 108c2.8-3.4 5.6-3.4 8.4 0 2.8-3.4 5.6-3.4 8.4 0"/>' +
       "</g>" +
 
-      // 三本平放教材（下 → 中 → 上）
-      bottom + middle + top +
-
-      // 上层书垂下的书签（压在封面右前缘）
-      '<path d="M318 160c18-4 26 6 31 22 7 32 6 92 2 138l-11-12-10 14c-5-46-8-104-13-138-2-13-1-21 1-24Z" fill="url(#ha-ribbon)" filter="url(#ha-shadow-sm)"/>' +
-      '<path d="M326 166c14-4 21 5 25 19l-22-4c-2-6-3-11-3-15Z" fill="#ffffff" fill-opacity=".28"/>' +
-
-      // 准星徽章
-      '<g filter="url(#ha-shadow-sm)" transform="translate(96 88)">' +
-        '<circle r="42" fill="#ffffff"/>' +
-        '<circle r="42" fill="none" stroke="#e3ebf6" stroke-width="1.5"/>' +
-        '<circle r="27" fill="none" stroke="#2f5fe0" stroke-width="4.5"/>' +
-        '<circle r="27" fill="none" stroke="#2bc9a3" stroke-width="2" stroke-dasharray="5 9" stroke-linecap="round" transform="rotate(18)"/>' +
-        '<path d="M0-37v-8M0 37v8M-37 0h-8M37 0h8" stroke="#0f2a52" stroke-width="4" stroke-linecap="round"/>' +
-        '<circle r="12.5" fill="#e6f9f3" stroke="#12b58a" stroke-width="4"/>' +
-        '<circle r="4.6" fill="#0f2a52"/>' +
+      // 星点
+      '<g fill="#ffffff">' +
+        '<circle cx="250" cy="48" r="2" opacity=".8"/><circle cx="332" cy="34" r="1.6" opacity=".7"/><circle cx="536" cy="92" r="2.2" opacity=".75"/><circle cx="86" cy="58" r="1.8" opacity=".7"/><circle cx="470" cy="48" r="1.4" opacity=".6"/>' +
       "</g>" +
 
-      // 星点装饰
-      '<g fill="#2bc9a3"><path d="M470 76l3.2 8.4 8.4 3.2-8.4 3.2-3.2 8.4-3.2-8.4-8.4-3.2 8.4-3.2Z"/></g>' +
-      '<g fill="#2f5fe0" opacity=".8"><path d="M168 58l2.4 6.4 6.4 2.4-6.4 2.4-2.4 6.4-2.4-6.4-6.4-2.4 6.4-2.4Z"/></g>' +
-      '<g fill="#0f2a52" opacity=".35"><circle cx="512" cy="292" r="4"/><circle cx="140" cy="104" r="3"/><circle cx="498" cy="352" r="5"/></g>' +
+      // 层叠远山（远 → 中 → 近 → 前景）
+      '<path d="M40 400V262C110 214 170 186 228 196 272 170 306 142 340 140 386 152 430 178 470 194 510 190 536 200 560 216V400Z" fill="url(#la-far)"/>' +
+      '<path d="M340 140 384 196 352 214 330 186 300 200 278 180Z" fill="#ffffff" opacity=".14"/>' +
+      '<path d="M0 400V312C70 276 140 240 206 250 258 226 300 206 338 214 400 224 452 250 520 268 540 266 552 268 560 272V400Z" fill="url(#la-mid)"/>' +
+      '<path d="M0 400V340C80 316 160 296 236 308 300 286 360 282 420 300 470 296 516 304 560 322V400Z" fill="url(#la-near)"/>' +
+      '<rect x="0" y="252" width="560" height="30" fill="#ffffff" opacity=".08"/>' +
+      '<path d="M0 400V354C96 332 200 340 288 358 360 348 450 344 560 360V400Z" fill="url(#la-front)"/>' +
+      '<path d="M0 400V378C140 364 300 376 430 368 486 364 528 370 560 376V400Z" fill="url(#la-ground)"/>' +
+
+      // 山顶小旗
+      '<path d="M340 143V97" stroke="#152343" stroke-width="3.2" stroke-linecap="round"/>' +
+      '<path d="M340 98 372 107 340 117Z" fill="#ff9e6b"/>' +
+      '<path d="M340 102 361 107.5 340 112Z" fill="#ffc09a"/>' +
+      '<circle cx="340" cy="96" r="3" fill="#ffd9a8"/>' +
+
+      // 白色蜿蜒山径（阴影 + 主体）
+      '<g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(2 3)">' + trailShadow + "</g>" +
+      '<g fill="none" stroke-linecap="round" stroke-linejoin="round">' + trailMain + "</g>" +
+
+      // 山径上的小石点
+      '<g fill="#8f93ee" opacity=".55"><circle cx="305" cy="312" r="2.2"/><circle cx="328" cy="252" r="1.8"/><circle cx="292" cy="272" r="1.6"/><circle cx="326" cy="204" r="1.4"/><circle cx="256" cy="382" r="2.4"/></g>' +
+
+      // 近景松树（右二 · 左二）
+      '<g>' +
+        '<rect x="483" y="372" width="10" height="32" rx="2" fill="#1d2675"/>' +
+        '<path d="M488 236 462 290h52Z" fill="#25308c"/>' +
+        '<path d="M488 268 452 332h72Z" fill="#2a3595"/>' +
+        '<path d="M488 308 440 386h96Z" fill="#2e3a9e"/>' +
+        '<path d="M488 236 476 262l12 6 12-6Z" fill="#7f8be8" opacity=".38"/>' +
+        '<path d="M488 268 470 302l18 8 18-8Z" fill="#7f8be8" opacity=".26"/>' +
+      "</g>" +
+      '<g>' +
+        '<rect x="534" y="384" width="8" height="20" rx="2" fill="#1d2675"/>' +
+        '<path d="M538 292 520 332h36Z" fill="#25308c"/>' +
+        '<path d="M538 318 512 372h48Z" fill="#2e3a9e"/>' +
+        '<path d="M538 292 530 310l8 4 8-4Z" fill="#7f8be8" opacity=".34"/>' +
+      "</g>" +
+      '<g>' +
+        '<rect x="124" y="382" width="8" height="22" rx="2" fill="#1d2675"/>' +
+        '<path d="M128 298 108 338h40Z" fill="#25308c"/>' +
+        '<path d="M128 324 100 380h56Z" fill="#2e3a9e"/>' +
+        '<path d="M128 298 120 316l8 4 8-4Z" fill="#8f9bf0" opacity=".34"/>' +
+      "</g>" +
+      '<g>' +
+        '<rect x="78" y="388" width="6" height="16" rx="1.6" fill="#1d2675"/>' +
+        '<path d="M81 336 68 360h26Z" fill="#25308c"/>' +
+        '<path d="M81 352 62 390h38Z" fill="#2a3595"/>' +
+      "</g>" +
+
+      // 前景草石点
+      '<g fill="#7c86ea" opacity=".5"><ellipse cx="360" cy="392" rx="9" ry="2.6"/><ellipse cx="196" cy="396" rx="7" ry="2.2"/><ellipse cx="430" cy="388" rx="5" ry="1.8"/></g>' +
       "</svg>";
-    const node = svgFromString(svg);
-    node.setAttribute("aria-hidden", "false");
-    return node;
+    return svgFromString(svg);
   }
 
   /* ───────────── 轻提示 ───────────── */
@@ -482,15 +489,30 @@
     const frag = document.createDocumentFragment();
     if (!s) return frag;
     let last = 0;
+    const seen = Object.create(null);
     EMPHASIS_RE.lastIndex = 0;
     let m;
     while ((m = EMPHASIS_RE.exec(s))) {
       if (m[0].length === 0) { EMPHASIS_RE.lastIndex += 1; continue; }
       if (m.index > last) frag.appendChild(document.createTextNode(s.slice(last, m.index)));
-      const mark = document.createElement("mark");
-      mark.className = m[1] ? "kw" : "kw-num";
-      mark.textContent = m[0];
-      frag.appendChild(mark);
+      if (m[1]) {
+        // 术语：同一段文本里同一个词只高亮首次出现，避免通篇着色
+        if (seen[m[1]]) {
+          frag.appendChild(document.createTextNode(m[0]));
+        } else {
+          seen[m[1]] = true;
+          const mark = document.createElement("mark");
+          mark.className = "kw";
+          mark.textContent = m[0];
+          frag.appendChild(mark);
+        }
+      } else {
+        // 数字 + 单位：关键数字少量高亮（橙色）
+        const num = document.createElement("mark");
+        num.className = "kw-num";
+        num.textContent = m[0];
+        frag.appendChild(num);
+      }
       last = m.index + m[0].length;
     }
     if (last < s.length) frag.appendChild(document.createTextNode(s.slice(last)));
@@ -499,7 +521,7 @@
 
   CCAA.ui = {
     h: h, append: append, clear: clear, svgFromString: svgFromString, icon: icon,
-    brandMark: brandMark, heroArt: heroArt, toast: toast, modal: modal, confirm: confirmDialog,
+    brandMark: brandMark, subjectIcon: subjectIcon, landscapeArt: landscapeArt, toast: toast, modal: modal, confirm: confirmDialog,
     emphasize: emphasize,
     subjectChip: subjectChip, typeChip: typeChip, progressBar: progressBar, emptyState: emptyState,
     pageHead: pageHead, passPill: passPill, linkBtn: linkBtn, button: button

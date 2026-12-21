@@ -71,7 +71,7 @@
       outlineId: "7438",
       weeks: [1, 2, 3],
       batch: 1,
-      accent: "#c4442b",
+      accent: "#4755df",
       bank: { total: 70, single: 34, multi: 22, judge: 12, essay: 2, case: 0, integrated: 0 },
       blueprint: bp(30, 20, 10, 2, 0, 0),
       chapters: [
@@ -97,7 +97,7 @@
       outlineId: "7428",
       weeks: [4, 5, 6],
       batch: 1,
-      accent: "#1c7a63",
+      accent: "#0c8f7d",
       bank: { total: 64, single: 34, multi: 12, judge: 12, essay: 2, case: 4, integrated: 0 },
       blueprint: bp(30, 10, 10, 2, 4, 0),
       chapters: [
@@ -121,7 +121,7 @@
       outlineId: "7434",
       weeks: [7, 8, 9],
       batch: 1,
-      accent: "#b3741c",
+      accent: "#d9821b",
       bank: { total: 64, single: 34, multi: 12, judge: 12, essay: 2, case: 4, integrated: 0 },
       blueprint: bp(30, 10, 10, 2, 4, 0),
       chapters: [
@@ -146,7 +146,7 @@
       outlineId: "7437",
       weeks: [10, 11, 12],
       batch: 1,
-      accent: "#7a4fa3",
+      accent: "#7c5cd6",
       bank: { total: 57, single: 35, multi: 18, judge: 0, essay: 3, case: 0, integrated: 1 },
       blueprint: bp(30, 15, 0, 2, 0, 1),
       chapters: [
@@ -173,7 +173,7 @@
       outlineId: "0ec17823-65e1-4081-a7e0-1fbc3b74354b",
       weeks: [15, 16],
       batch: 2,
-      accent: "#2a6f97",
+      accent: "#2b7fd4",
       bank: { total: 64, single: 34, multi: 12, judge: 12, essay: 2, case: 4, integrated: 0 },
       blueprint: bp(30, 10, 10, 2, 4, 0),
       chapters: [

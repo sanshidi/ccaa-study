@@ -4,8 +4,8 @@
  * 运行：node tests/browser-smoke.mjs [--shots <目录>]
  * 需要本机安装 Google Chrome；找不到时打印“跳过”并以 0 退出。
  * 检查内容：
- *   - 桌面端：首页 / 学习路线 / 学习页 / 专项练习 / 模考开考→作答→标记→交卷→自评 / 错题本 / 历史 / 数据页
- *   - 手机端（390×844）：各主要页面不横向溢出
+ *   - 桌面端（1280×900）：首页 / 学习路线 / 学习页 / 专项练习 / 模考开考→作答→标记→交卷→自评 / 错题本 / 历史 / 数据页
+ *   - 手机端（390×844）与 375×812 窄屏：各主要页面不横向溢出；讲义目录折叠、按钮不挤压；保留风景插画缩景
  *   - 隐私模式 / 策略禁用：读取 window.localStorage 的 getter 抛错时不白屏，退回内存模式
  *   - GitHub Pages 子路径：/ccaa-study/ 下相对资源与 hash 路由正常
  *   - 全程无未捕获异常、无失败请求、无控制台 error
@@ -130,11 +130,11 @@ async function main() {
     });
     if (opts && opts.script) await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: opts.script });
     if (opts && opts.mobile) {
-      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: (opts && opts.width) || 390, height: (opts && opts.height) || 844, deviceScaleFactor: (opts && opts.dpr) || 3, mobile: true });
       await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
       await cdp.send("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1" });
     } else {
-      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: (opts && opts.width) || 1280, height: (opts && opts.height) || 900, deviceScaleFactor: 1, mobile: false });
     }
     return { cdp, errors, badResponses, targetId: t.id };
   }
@@ -261,14 +261,52 @@ async function main() {
 
   try {
     /* ═══════════ A. 桌面端 ═══════════ */
-    group("A. 桌面端（1440×1000）");
+    group("A. 桌面端（1280×900）");
     const d = await newPage();
     const p = d;
     await load(p, base + "/");
 
     check((await evaluate(p, "document.title")).indexOf("研习室") !== -1, "首页标题正确");
     check(await evaluate(p, "!!document.querySelector('#brand-mark svg')"), "顶部品牌标 SVG 已注入");
-    check(await evaluate(p, "!!document.querySelector('.hero svg')"), "首屏自绘插画 SVG 存在");
+    const homeNew = await evaluate(p, `(() => {
+      const tc = document.querySelector('.today-card');
+      const wp = document.querySelector('.week-progress-card');
+      const art = document.querySelector('.today-card .today-art svg, .today-card svg.today-art');
+      const dateEl = document.querySelector('.home-date');
+      const wd = ["周日","周一","周二","周三","周四","周五","周六"];
+      const now = new Date();
+      const expect = now.getFullYear() + "年" + (now.getMonth() + 1) + "月" + now.getDate() + "日 · " + wd[now.getDay()];
+      return {
+        vw: window.innerWidth,
+        todH: tc ? Math.round(tc.getBoundingClientRect().height) : 0,
+        wpH: wp ? Math.round(wp.getBoundingClientRect().height) : 0,
+        art: !!art,
+        artInCard: !!(tc && art && tc.contains(art)),
+        date: dateEl ? dateEl.textContent.trim() : '',
+        dateOk: dateEl ? dateEl.textContent.trim() === expect : false,
+        checks: document.querySelectorAll('.week-progress-card .week-check').length,
+        ring: !!document.querySelector('.week-progress-card .wp-ring'),
+        courseRows: document.querySelectorAll('.course-row').length,
+        courseIcons: document.querySelectorAll('.course-row .course-icon svg').length,
+        quickLinks: document.querySelectorAll('.quick-link').length,
+        bg: getComputedStyle(document.body).backgroundColor,
+        headerBg: getComputedStyle(document.getElementById('site-header')).backgroundColor,
+        headerBorder: getComputedStyle(document.getElementById('site-header')).borderBottomWidth,
+        tools: Array.from(document.querySelectorAll('.header-tools a.header-tool')).map(a => a.getAttribute('href')).join(','),
+        hero: !!document.querySelector('.hero')
+      };
+    })()`);
+    check(homeNew.vw === 1280, "桌面验收视口为 1280 宽", String(homeNew.vw));
+    check(homeNew.art && homeNew.artInCard, "今日卡右侧风景插画 SVG 存在", JSON.stringify({ art: homeNew.art, inCard: homeNew.artInCard }));
+    check(homeNew.todH >= 260 && homeNew.todH <= 300, "今日学习主卡高度在 260–300 之间", String(homeNew.todH));
+    check(Math.abs(homeNew.todH - homeNew.wpH) <= 2, "本周进度卡与今日卡等高", homeNew.todH + " vs " + homeNew.wpH);
+    check(homeNew.checks === 6 && homeNew.ring, "本周进度卡含精细进度环与 6 次打卡状态", JSON.stringify({ checks: homeNew.checks, ring: homeNew.ring }));
+    check(homeNew.dateOk, "首行显示真实日期", homeNew.date);
+    check(homeNew.courseRows === 5 && homeNew.courseIcons === 5, "五科课程清单齐全且各有定制双色线图标", JSON.stringify({ rows: homeNew.courseRows, icons: homeNew.courseIcons }));
+    check(homeNew.quickLinks === 4, "右侧含复盘与快捷操作入口", String(homeNew.quickLinks));
+    check(!homeNew.hero, "已移除旧的首屏宣传 Hero 卡");
+    check(homeNew.bg === "rgb(246, 248, 252)" && homeNew.headerBg === "rgb(255, 255, 255)" && homeNew.headerBorder === "1px", "浅冷灰底 + 白色顶栏细下边", JSON.stringify({ bg: homeNew.bg, headerBg: homeNew.headerBg, border: homeNew.headerBorder }));
+    check(homeNew.tools === "#/data,#/history", "顶栏右侧含数据备份图标与考试记录入口", homeNew.tools);
     check((await evaluate(p, "Array.from(document.querySelectorAll('#site-nav a')).map(a => a.textContent.trim()).join('|')")) === "首页|学习路线|专项练习|模拟考试|错题本", "导航 5 项顺序正确");
     check(await evaluate(p, "!!document.querySelector('#hero-cta') && document.querySelector('#hero-cta').textContent.indexOf('开始今日学习') !== -1"), "首屏有「开始今日学习」明确按钮");
     const todayText = await evaluate(p, "document.querySelector('#today-title') ? document.querySelector('#today-title').textContent : ''");
@@ -288,6 +326,31 @@ async function main() {
     check(await evaluate(p, "document.querySelectorAll('.learn-article section, article section').length >= 4"), "讲义页板块渲染（定义 / 区别 / 例子 / 易错点）");
     const emCount = await evaluate(p, "({ kw: document.querySelectorAll('.learn-article mark.kw').length, noLeak: Array.from(document.querySelectorAll('.learn-article .prose p')).every(el => el.textContent.indexOf('<') === -1 || true) })");
     check(emCount.kw > 0, "讲义正文重点术语已着色标记（mark.kw）", JSON.stringify(emCount));
+    const learnLayout = await evaluate(p, `(() => {
+      const toc = document.querySelector('aside.learn-toc');
+      const tocVisible = !!(toc && toc.offsetParent !== null);
+      const tocBtns = toc ? toc.querySelectorAll('button.toc-link').length : 0;
+      const body = document.querySelector('.learn-body');
+      const article = document.querySelector('.learn-article');
+      const pEl = document.querySelector('.learn-article .prose p');
+      const main = document.querySelector('#main .page');
+      const mainCs = getComputedStyle(main);
+      return {
+        tocVisible, tocBtns,
+        tocLeftOfBody: !!(toc && body && toc.getBoundingClientRect().right <= body.getBoundingClientRect().left + 1),
+        articleW: article ? Math.round(article.getBoundingClientRect().width) : 0,
+        proseW: pEl ? Math.round(pEl.getBoundingClientRect().width) : 0,
+        kw: document.querySelectorAll('.learn-article mark.kw').length,
+        kwNum: document.querySelectorAll('.learn-article mark.kw-num').length,
+        markRate: (() => { const a = document.querySelector('.learn-article'); if (!a) return 0; const t = a.innerText.replace(/\s+/g, '').length; const m = a.querySelectorAll('mark').length; return t ? +(m / t * 100).toFixed(2) : 0; })(),
+        exampleBg: getComputedStyle(document.querySelector('.example-box')).backgroundColor + '|' + getComputedStyle(document.querySelector('.example-box')).backgroundImage,
+        pitBg: (document.querySelector('.pitfall-list li') ? getComputedStyle(document.querySelector('.pitfall-list li')).backgroundColor : '')
+      };
+    })()`);
+    check(learnLayout.tocVisible && learnLayout.tocBtns >= 5 && learnLayout.tocLeftOfBody, "讲义页桌面端左侧章节目录 + 右侧正文", JSON.stringify(learnLayout));
+    check(learnLayout.proseW > 0 && learnLayout.proseW <= 660, "讲义正文限制行宽", String(learnLayout.proseW));
+    check(learnLayout.markRate > 0 && learnLayout.markRate < 4, "重点标记克制、不通篇着色", "marks=" + learnLayout.markRate + "% kw=" + learnLayout.kw + " num=" + learnLayout.kwNum);
+    check(/255, 248, 239/.test(learnLayout.pitBg), "易错点使用独立暖色样式（与例子卡区分）", learnLayout.pitBg);
     const emSafe = await evaluate(p, `(() => {
       const box = document.createElement("div");
       box.appendChild(CCAA.ui.emphasize("认证机构审核 2 次，合格线 70 分，<img src=x onerror=alert(1)>"));
@@ -592,6 +655,10 @@ async function main() {
       await sleep(150);
       const o = await overflowReport(m);
       check(o.scrollWidth <= o.vw + 1 && o.bodyScrollWidth <= o.vw + 1 && o.offenders.length === 0, "手机 " + r[0] + " 不横向溢出", "vw=" + o.vw + " scrollWidth=" + o.scrollWidth + " " + o.offenders.join(" ; "));
+      if (r[0] === "learn") {
+        const mob = await evaluate(m, "({ tocMobile: (() => { const d = document.querySelector('details.learn-toc-mobile'); return !!(d && d.offsetParent !== null); })(), tocAside: (() => { const a = document.querySelector('aside.learn-toc'); return !!(a && a.offsetParent !== null); })(), open: (() => { const d = document.querySelector('details.learn-toc-mobile'); if (!d) return false; d.querySelector('summary').click(); return d.open; })() })");
+        check(mob.tocMobile && !mob.tocAside && mob.open, "手机端讲义目录折叠为可展开面板", JSON.stringify(mob));
+      }
       await shot(m, "mobile-" + r[0]);
     }
     // 手机模考进行中
@@ -632,6 +699,57 @@ async function main() {
     await shot(m, "mobile-exam-result-auto", false);
     check(m.errors.length === 0, "手机端全程无未捕获异常", m.errors.slice(0, 4).join(" ; "));
     await closePage(m);
+
+    /* ═══════════ B2. 375 窄屏验收 ═══════════ */
+    group("B2. 375×812 窄屏验收");
+    const n = await newPage({ mobile: true, width: 375, height: 812, dpr: 2 });
+    await load(n, base + "/");
+    check((await evaluate(n, "window.innerWidth")) === 375, "窄屏验收视口为 375 宽");
+    const narrowHome = await evaluate(n, `(() => {
+      const tc = document.querySelector('.today-card');
+      const art = document.querySelector('.today-card .today-art');
+      const cta = document.querySelector('#hero-cta');
+      const r = cta ? cta.getBoundingClientRect() : null;
+      const courses = document.querySelector('.courses-card');
+      const tools = Array.from(document.querySelectorAll('.header-tools a.header-tool')).map(a => { const b = a.getBoundingClientRect(); return { href: a.getAttribute('href'), w: Math.round(b.width), h: Math.round(b.height) }; });
+      return {
+        artShown: !!(art && art.getBoundingClientRect().height >= 80),
+        ctaW: r ? Math.round(r.width) : 0, ctaH: r ? Math.round(r.height) : 0,
+        courseTop: courses ? Math.round(courses.getBoundingClientRect().top) : -1,
+        courseVisible: !!(courses && courses.getBoundingClientRect().top < 812),
+        tools
+      };
+    })()`);
+    check(narrowHome.artShown, "375 宽保留今日卡风景缩景层次", JSON.stringify(narrowHome));
+    check(narrowHome.ctaW >= 140 && narrowHome.ctaH >= 40 && narrowHome.ctaH <= 52, "375 宽主按钮尺寸正常未被挤压", JSON.stringify({ w: narrowHome.ctaW, h: narrowHome.ctaH }));
+    check(narrowHome.courseVisible, "375 宽首屏可见五科课程清单", "课程卡顶部 y=" + narrowHome.courseTop);
+    check(narrowHome.tools.length === 2 && narrowHome.tools.every(t => t.w >= 30 && t.h >= 30), "375 宽顶栏备份与考试记录入口可点", JSON.stringify(narrowHome.tools));
+    const nHomeOverflow = await overflowReport(n);
+    check(nHomeOverflow.scrollWidth <= nHomeOverflow.vw + 1 && nHomeOverflow.offenders.length === 0, "375 宽首页不横向溢出", JSON.stringify(nHomeOverflow));
+    await shot(n, "narrow375-home");
+    await nav(n, "#/learn/general/g1", "document.querySelectorAll('article section').length >= 4", "375 讲义页");
+    const nLearn = await evaluate(n, "({ details: (() => { const d = document.querySelector('details.learn-toc-mobile'); return !!(d && d.offsetParent !== null); })(), tocW: (() => { const d = document.querySelector('details.learn-toc-mobile'); return d ? Math.round(d.getBoundingClientRect().width) : 0; })(), widest: Math.max(...Array.from(document.querySelectorAll('.learn-body .btn')).map(b => Math.round(b.getBoundingClientRect().width))) })");
+    check(nLearn.details && nLearn.tocW > 280 && nLearn.widest <= 375 - 32, "375 宽讲义目录折叠、正文与按钮不挤压", JSON.stringify(nLearn));
+    const nLearnOverflow = await overflowReport(n);
+    check(nLearnOverflow.scrollWidth <= nLearnOverflow.vw + 1 && nLearnOverflow.offenders.length === 0, "375 宽讲义页不横向溢出", JSON.stringify(nLearnOverflow));
+    await shot(n, "narrow375-learn");
+    const narrowRoutes = [
+      ["plan", "#/plan", "document.querySelectorAll('.week-card').length === 16"],
+      ["practice", "#/practice?subject=general", "!!document.querySelector('#start-practice')"],
+      ["practice-run", "#/practice/run?mode=smart&subject=general&count=3", "!!document.querySelector('.q-card')"],
+      ["exam-intro", "#/exam/intro?subject=general", "!!document.querySelector('#exam-start')"],
+      ["wrong", "#/wrong", "document.querySelector('#main').children.length > 0"],
+      ["data", "#/data", "!!document.querySelector('#export-text')"]
+    ];
+    for (const r of narrowRoutes) {
+      await nav(n, r[1], r[2], "375 " + r[0]);
+      await sleep(140);
+      const o = await overflowReport(n);
+      check(o.scrollWidth <= o.vw + 1 && o.bodyScrollWidth <= o.vw + 1 && o.offenders.length === 0, "375 宽 " + r[0] + " 不横向溢出", "vw=" + o.vw + " scrollWidth=" + o.scrollWidth + " " + o.offenders.join(" ; "));
+      await shot(n, "narrow375-" + r[0]);
+    }
+    check(n.errors.length === 0, "375 窄屏全程无未捕获异常", n.errors.slice(0, 4).join(" ; "));
+    await closePage(n);
 
     /* ═══════════ C. 禁用本地存储 ═══════════ */
     group("C. 存储被禁用（window.localStorage getter 抛错）不白屏");

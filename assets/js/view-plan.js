@@ -292,7 +292,7 @@
     return { el: frag };
   };
 
-  /* ───────────── 学习页：章节讲义 ───────────── */
+  /* ───────────── 学习页：章节讲义（左侧章目录 + 右侧阅读正文） ───────────── */
 
   CCAA.views.learnChapter = function (ctx) {
     const subjectId = ctx.segs[1];
@@ -335,8 +335,17 @@
 
     const frag = h("div", { class: "page learn-page" }, crumbs);
 
-    // 头图卡片
-    const headerCard = h("header", { class: "learn-hero card" },
+    const hasSummary = !!ch.summary;
+    const tocEntries = [
+      { id: "sec-01", no: "01", title: "概念与框架" },
+      { id: "sec-02", no: "02", title: "易混对比：把相近的词分开" },
+      { id: "sec-03", no: "03", title: "放到软件研发里看" },
+      { id: "sec-04", no: "04", title: "考场上最容易错在哪" }
+    ];
+    if (hasSummary) tocEntries.push({ id: "sec-05", no: "05", title: "一句话记住" });
+
+    // 头图卡片（精简）
+    const headerCard = h("header", { class: "learn-hero" },
       h("div", { class: "learn-hero-main" },
         h("div", { class: "today-meta" },
           ui.subjectChip(subjectId),
@@ -349,15 +358,53 @@
           h("h2", { class: "objectives-title" }, icon("check-circle", 17), h("span", { text: "学完这一章，你能够" })),
           h("ul", {}, ch.objectives.map(function (o) { return h("li", {}, ui.emphasize(o)); }))
         ) : null
-      ),
-      h("div", { class: "learn-hero-mark", "aria-hidden": "true" }, icon("book", 44))
+      )
     );
     frag.appendChild(headerCard);
 
-    const article = h("article", { class: "learn-article card card-pad" });
+    /* ───── 章节目录（桌面侧栏 + 手机折叠） ───── */
+    const jumpTo = function (id, detailsEl) {
+      const target = document.getElementById(id);
+      if (detailsEl) detailsEl.open = false;
+      if (!target) return;
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    function buildTocList(detailsEl) {
+      const list = h("ul", { class: "toc-list" });
+      tocEntries.forEach(function (t, i) {
+        const btn = h("button", {
+          type: "button", class: "toc-link",
+          onclick: function () { jumpTo(t.id, detailsEl); }
+        }, h("span", { class: "toc-no", text: t.no }), h("span", { text: t.title }));
+        if (i === 0) btn.setAttribute("aria-current", "true");
+        list.appendChild(h("li", {}, btn));
+      });
+      return list;
+    }
+    function buildTocPractice(detailsEl) {
+      const label = qs.length ? "随堂练习 · " + qs.length + " 题" : "随堂练习";
+      return h("button", { type: "button", class: "toc-link is-practice", onclick: function () { jumpTo("sec-practice", detailsEl); } },
+        h("span", { class: "toc-no", text: "练" }), h("span", { text: label }));
+    }
+
+    const tocAside = h("aside", { class: "learn-toc", "aria-label": "本章目录" },
+      h("p", { class: "toc-kicker", text: "本章目录" }),
+      buildTocList(null),
+      h("div", { class: "toc-sep" }),
+      buildTocPractice(null),
+      h("a", { class: "toc-back-link", href: "#/learn" }, icon("arrow-left", 14), h("span", { text: "全部章节" }))
+    );
+
+    const mobileDetails = h("details", { class: "learn-toc-mobile" },
+      h("summary", {}, icon("list", 17), h("span", { text: "本章目录 · 共 " + (tocEntries.length + 1) + " 节" }))
+    );
+    mobileDetails.appendChild(h("div", { class: "toc-mobile-body" }, buildTocList(mobileDetails), buildTocPractice(mobileDetails)));
+
+    /* ───── 阅读正文 ───── */
+    const article = h("article", { class: "learn-article card" });
 
     function section(title, no, children, cls) {
-      return h("section", { class: "article-section " + (cls || "") },
+      return h("section", { class: "article-section " + (cls || ""), id: "sec-" + no },
         h("h2", { class: "article-title" }, h("span", { class: "article-no", text: no }), h("span", { text: title })),
         children
       );
@@ -397,20 +444,18 @@
     ));
 
     // 五、一句话记住
-    if (ch.summary) {
+    if (hasSummary) {
       article.appendChild(section("一句话记住", "05",
         h("blockquote", { class: "summary-quote" }, icon("bulb", 19), h("p", {}, ui.emphasize(ch.summary)))
       ));
     }
 
-    frag.appendChild(article);
-
-    // 随堂练习
-    const practiceCard = h("section", { class: "card card-pad practice-panel" },
+    /* ───── 随堂练习 ───── */
+    const practiceCard = h("section", { class: "card card-pad practice-panel", id: "sec-practice", "aria-labelledby": "practice-title" },
       h("div", { class: "section-head" },
         h("div", {},
           h("p", { class: "eyebrow", text: "随堂练习" }),
-          h("h2", { class: "section-title", text: "趁热练一组，反馈马上看" })
+          h("h2", { class: "section-title", id: "practice-title", text: "趁热练一组，反馈马上看" })
         ),
         h("span", { class: "muted-text", text: "本章题库 " + qs.length + " 题" })
       )
@@ -431,9 +476,8 @@
       practiceCard.appendChild(btns);
       practiceCard.appendChild(h("p", { class: "practice-note", text: "单选、判断点选即判；多选需全对才得分；问答题与案例题对照参考要点自评，自评未掌握会进入错题本。" }));
     }
-    frag.appendChild(practiceCard);
 
-    // 上一章 / 下一章
+    /* ───── 上一章 / 下一章 ───── */
     const pager = h("nav", { class: "chapter-pager", "aria-label": "章节切换" });
     if (prev) {
       const pch = CCAA.CHAPTER_MAP[prev.id];
@@ -449,7 +493,9 @@
         icon("arrow-right", 18)
       ));
     } else pager.appendChild(h("span", { class: "pager-placeholder" }));
-    frag.appendChild(pager);
+
+    const learnBody = h("div", { class: "learn-body" }, mobileDetails, article, practiceCard, pager);
+    frag.appendChild(h("div", { class: "learn-layout" }, tocAside, learnBody));
 
     return { el: frag, title: ch.title };
   };
