@@ -902,6 +902,16 @@ async function main() {
     const weakRun = await evaluate(w, "({ hash: location.hash, sub: document.querySelector('.run-sub').innerText.replace(/\\s+/g, ' '), title: (document.querySelector('.run-title') || {}).textContent || '' })");
     check(/subject=general/.test(weakRun.hash) && /chapters=g1/.test(weakRun.hash) && /count=10/.test(weakRun.hash) && /共 10 题/.test(weakRun.sub), "针对练习按科目 + 章节 + 10 题真实抽题", weakRun.hash + " | " + weakRun.sub);
 
+    // 隔离上一步固定卷 3 交白卷产生的 exam 类错题，让薄弱分析测试只面对下面的练习记录
+    const isolated = await evaluate(w, `(() => {
+      const svc = CCAA.services;
+      const w = svc.getWrong();
+      let removed = 0;
+      Object.keys(w).forEach(id => { if (String(w[id].reason || '').indexOf('exam') === 0) { svc.removeWrong(id); removed += 1; } });
+      return { removed, left: Object.keys(svc.getWrong()).length };
+    })()`);
+    check(isolated.removed > 0 && isolated.left === 0, "薄弱分析测试前隔离固定卷 3 交白卷产生的错题", JSON.stringify(isolated));
+
     // 制造真实记录：qms 第一章 8 次作答（4 对 4 错，50% → 薄弱）
     const sim = await evaluate(w, `(() => {
       const svc = CCAA.services;
@@ -910,9 +920,9 @@ async function main() {
       for (let i = 4; i < 8; i++) svc.recordPracticeResult(qs[i], true, 1000 + i);
       const a = svc.chapterAnalysis('qms');
       const r = a.chapters.filter(c => c.id === 'q1')[0];
-      return { obj: qs.length, attempts: r.attempts, acc: r.accuracy, status: r.status, wrong: r.wrong, ids: r.wrongIds.length, wrongOpen: a.wrongOpen };
+      return { obj: qs.length, attempts: r.attempts, acc: r.accuracy, status: r.status, wrong: r.wrong, ids: r.wrongIds.length };
     })()`);
-    check(sim.attempts === 8 && sim.acc === 50 && sim.status === "weak" && sim.wrong === sim.ids && sim.wrong >= 4, "真实作答 8 次（4 对 4 错）后 q1 判为薄弱，错题数如实计入错题本", JSON.stringify(sim));
+    check(sim.attempts === 8 && sim.acc === 50 && sim.status === "weak" && sim.wrong === 4 && sim.ids === 4, "真实作答 8 次（4 对 4 错）后 q1 判为薄弱", JSON.stringify(sim));
 
     await nav(w, "#/weak?subject=qms", "!!document.querySelector('.weak-summary') && document.querySelectorAll('.weak-chapter').length === 7", "薄弱分析 qms 有记录");
     const weakQ = await evaluate(w, `(() => {
@@ -940,18 +950,17 @@ async function main() {
           learn: q1.querySelector('.weak-learn').getAttribute('href'),
           barClass: (q1.querySelector('.progress') || {}).className || ''
         },
-        otherStatuses: others.map(c => c.dataset.status),
-        wrongOpen: CCAA.services.chapterAnalysis('qms').wrongOpen
+        otherStatuses: others.map(c => c.dataset.status)
       };
     })()`);
     check(weakQ.tabQ.on && weakQ.tabQ.text.indexOf("薄弱 1") !== -1, "科目标签显示已练与薄弱章节数", weakQ.tabQ.text);
-    check(weakQ.stats[0] === "8 次" && weakQ.stats[1] === "50%" && /^8 \/ \d+$/.test(weakQ.stats[2]) && weakQ.stats[3] === sim.wrongOpen + " 题" && sim.wrongOpen >= sim.wrong, "总览汇总样本量、正确率、覆盖与错题", JSON.stringify({ stats: weakQ.stats, wrongOpen: sim.wrongOpen }));
+    check(weakQ.stats[0] === "8 次" && weakQ.stats[1] === "50%" && /^8 \/ \d+$/.test(weakQ.stats[2]) && weakQ.stats[3] === "4 题", "总览汇总样本量、正确率、覆盖与错题", JSON.stringify(weakQ.stats));
     check(/薄弱 1 章/.test(weakQ.dist) && /尚无记录 6 章/.test(weakQ.dist) && weakQ.flag === false, "状态分布：薄弱 1 章、尚无记录 6 章；样本足够不提示不足", weakQ.dist);
-    check(weakQ.q1.status === "weak" && weakQ.q1.statusText === "薄弱" && weakQ.q1.metrics[0] === "8 次" && weakQ.q1.metrics[1] === "50%" && /^8 \/ \d+$/.test(weakQ.q1.metrics[2]) && weakQ.q1.metrics[3] === sim.wrong + " 题" && /低于 60%/.test(weakQ.q1.note) && /progress-red/.test(weakQ.q1.barClass), "薄弱章节卡：状态、样本量、正确率、覆盖、错题与说明齐全", JSON.stringify(weakQ.q1));
-    check(weakQ.q1.practice.indexOf("chapters=q1") !== -1 && weakQ.q1.learn === "#/learn/qms/q1" && !!weakQ.q1.wrong && weakQ.q1.wrong.text === "重练本章错题 · " + sim.wrong + " 题" && /mode=ids&ids=/.test(weakQ.q1.wrong.href) && decodeURIComponent(weakQ.q1.wrong.href.split("ids=")[1] || "").split(",").length === sim.wrong, "薄弱章节提供针对练习、错题重练与回读讲义", JSON.stringify(weakQ.q1.wrong));
+    check(weakQ.q1.status === "weak" && weakQ.q1.statusText === "薄弱" && weakQ.q1.metrics[0] === "8 次" && weakQ.q1.metrics[1] === "50%" && /^8 \/ \d+$/.test(weakQ.q1.metrics[2]) && weakQ.q1.metrics[3] === "4 题" && /低于 60%/.test(weakQ.q1.note) && /progress-red/.test(weakQ.q1.barClass), "薄弱章节卡：状态、样本量、正确率、覆盖、错题与说明齐全", JSON.stringify(weakQ.q1));
+    check(weakQ.q1.practice.indexOf("chapters=q1") !== -1 && weakQ.q1.learn === "#/learn/qms/q1" && !!weakQ.q1.wrong && weakQ.q1.wrong.text === "重练本章错题 · 4 题" && /mode=ids&ids=/.test(weakQ.q1.wrong.href) && decodeURIComponent(weakQ.q1.wrong.href.split("ids=")[1] || "").split(",").length === 4, "薄弱章节提供针对练习、错题重练与回读讲义", JSON.stringify(weakQ.q1.wrong));
     check(weakQ.otherStatuses.length === 6 && weakQ.otherStatuses.every(x => x === "empty"), "其余 6 章仍为尚无记录", JSON.stringify(weakQ.otherStatuses));
     check(!!weakQ.allBtn && /薄弱章节连练 · 1 章 15 题/.test(weakQ.allBtn.text) && /chapters=q1/.test(weakQ.allBtn.href) && /count=15/.test(weakQ.allBtn.href), "总览提供薄弱章节连练入口", JSON.stringify(weakQ.allBtn));
-    check(!!weakQ.drillBtn && weakQ.drillBtn.text === "错题复刷 · " + sim.wrongOpen + " 题" && /mode=drill/.test(weakQ.drillBtn.href), "总览提供本科错题复刷入口", JSON.stringify(weakQ.drillBtn));
+    check(!!weakQ.drillBtn && /错题复刷 · 4 题/.test(weakQ.drillBtn.text) && /mode=drill/.test(weakQ.drillBtn.href), "总览提供本科错题复刷入口", JSON.stringify(weakQ.drillBtn));
     await shot(w, "desktop-weak-state");
 
     // 错题重练链接：只练本章 4 道错题
@@ -959,7 +968,7 @@ async function main() {
     await waitFor(w, "location.hash.indexOf('#/practice/run') === 0 && /mode=ids/.test(location.hash) && !!document.querySelector('.q-card')", "薄弱章节错题重练");
     await sleep(220);
     const weakWrong = await evaluate(w, "({ hash: location.hash, sub: document.querySelector('.run-sub').innerText.replace(/\\s+/g, ' '), title: (document.querySelector('.run-title') || {}).textContent || '' })");
-    check(/mode=ids/.test(weakWrong.hash) && weakWrong.sub.indexOf("共 " + sim.wrong + " 题") !== -1 && /单题重练/.test(weakWrong.title) && decodeURIComponent(weakWrong.hash.split("ids=")[1] || "").split(",").length === sim.wrong, "错题重练链接只带本章在册错题", weakWrong.hash + " | " + weakWrong.sub);
+    check(/mode=ids/.test(weakWrong.hash) && /共 4 题/.test(weakWrong.sub) && /单题重练/.test(weakWrong.title) && decodeURIComponent(weakWrong.hash.split("ids=")[1] || "").split(",").length === 4, "错题重练链接只带本章 4 道错题", weakWrong.hash + " | " + weakWrong.sub);
 
     // 回读讲义链接
     await nav(w, "#/weak?subject=qms", "document.querySelectorAll('.weak-chapter').length === 7", "返回 qms 薄弱分析");
