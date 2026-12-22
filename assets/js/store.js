@@ -308,12 +308,24 @@
       return { ok: errors.length === 0, errors: errors, warnings: warnings, data: data, summary: summary, dropped: dropped };
     }
 
+    /**
+     * 考试记录 / 会话的卷字段清洗：
+     *   固定卷：paperNo 1–5 + paperId（形如 general-p1）+ paperTitle（默认「固定卷 N」）
+     *   历史校准卷（单独注册）：paperKind="calibration"、paperNo=null、paperId 形如 cal-general、paperTitle 保留；
+     *   旧版记录（无卷号）：全部 null。校准卷记录不会挤占固定卷号，也不会被误标成固定卷或旧版整卷。
+     */
     function paperMeta(r) {
+      const rawId = r && typeof r.paperId === "string" ? r.paperId : "";
+      const calId = /^cal-[a-z]+$/.test(rawId);
+      if ((r && r.paperKind === "calibration") || calId) {
+        const rawTitle = r && typeof r.paperTitle === "string" && r.paperTitle.trim() ? cleanText(r.paperTitle, 40) : "";
+        return { paperKind: "calibration", paperNo: null, paperId: calId ? rawId : null, paperTitle: rawTitle || "历史校准卷" };
+      }
       const no = r && Number(r.paperNo);
-      if (!Number.isInteger(no) || no < 1 || no > 5) return { paperNo: null, paperId: null, paperTitle: null };
-      const pid = typeof r.paperId === "string" && /^[a-z]+-p[1-5]$/.test(r.paperId) ? r.paperId : null;
-      const title = typeof r.paperTitle === "string" && r.paperTitle.trim() ? cleanText(r.paperTitle, 40) : ("固定卷 " + no);
-      return { paperNo: no, paperId: pid, paperTitle: title };
+      if (!Number.isInteger(no) || no < 1 || no > 5) return { paperKind: "legacy", paperNo: null, paperId: null, paperTitle: null };
+      const pid = r && typeof r.paperId === "string" && /^[a-z]+-p[1-5]$/.test(r.paperId) ? r.paperId : null;
+      const title = r && typeof r.paperTitle === "string" && r.paperTitle.trim() ? cleanText(r.paperTitle, 40) : ("固定卷 " + no);
+      return { paperKind: "fixed", paperNo: no, paperId: pid, paperTitle: title };
     }
 
     function cleanExam(r) {
@@ -356,6 +368,7 @@
       return {
         id: typeof r.id === "string" && /^[\w-]{1,64}$/.test(r.id) ? r.id : "ex-import-" + Math.floor(Math.random() * 1e9).toString(36),
         subject: r.subject,
+        paperKind: pm.paperKind,
         paperNo: pm.paperNo,
         paperId: pm.paperId,
         paperTitle: pm.paperTitle,
@@ -390,6 +403,7 @@
       return {
         id: typeof s.id === "string" && /^[\w-]{1,64}$/.test(s.id) ? s.id : "ex-" + s.startedAt.toString(36),
         subject: s.subject,
+        paperKind: pm.paperKind,
         paperNo: pm.paperNo,
         paperId: pm.paperId,
         paperTitle: pm.paperTitle,

@@ -5,6 +5,7 @@
  * 需要本机安装 Google Chrome；找不到时打印“跳过”并以 0 退出。
  * 检查内容：
  *   - 桌面端（1280×900）：首页 / 学习路线 / 学习页 / 专项练习 / 模考开考→作答→标记→交卷→自评 / 错题本 / 历史 / 数据页
+ *   - 校准卷：模考首页 / 考情页入口（不改变 25 套固定卷）、样本与逐题归类筛选折叠、对照表与混合明细、开考续考交卷、历史与备份（1280×900）
  *   - 手机端（390×844）与 375×812 窄屏：各主要页面不横向溢出；讲义目录折叠、按钮不挤压；保留风景插画缩景
  *   - 隐私模式 / 策略禁用：读取 window.localStorage 的 getter 抛错时不白屏，退回内存模式
  *   - GitHub Pages 子路径：/ccaa-study/ 下相对资源与 hash 路由正常
@@ -1213,6 +1214,358 @@ async function main() {
     check(t.badResponses.length === 0, "历年考情分析全程无失败请求", t.badResponses.slice(0, 4).join(" ; "));
     await closePage(t);
 
+    /* ═══════════ G. 历史考点校准卷 ═══════════ */
+    group("G. 历史考点校准卷：入口 / 样本与逐题归类 / 对照与算法 / 开考续考交卷 / 记录备份（1280×900）");
+    const g = await newPage();
+    await load(g, base + "/");
+    await evaluate(g, "localStorage.clear()");
+    await load(g, base + "/?fresh=1");
+
+    // 模考首页：25 套固定卷选择器不变，通用基础 / IT 服务各有一个历史考点校准卷入口
+    await nav(g, "#/exam", "document.querySelectorAll('.paper-pick').length === 25", "模考首页校准卷入口");
+    const gExam = await evaluate(g, `(() => {
+      const entries = Array.from(document.querySelectorAll('.calib-entry')).map(e => ({
+        subject: e.dataset.subject,
+        tag: (e.querySelector('.calib-entry-tag') || {}).textContent.replace(/\\s+/g, ' ').trim() || '',
+        title: (e.querySelector('.calib-entry-title') || {}).textContent || '',
+        meta: (e.querySelector('.calib-entry-meta') || {}).textContent || '',
+        start: (e.querySelector('.calib-entry-start') || {}).textContent.replace(/\\s+/g, ' ').trim() || '',
+        link: (e.querySelector('.calib-entry-link') || {}).getAttribute('href') || '',
+        picks: e.querySelectorAll('.paper-pick').length
+      }));
+      const cards = Array.from(document.querySelectorAll('.exam-subject'));
+      return { total: document.querySelectorAll('.paper-pick').length, cards: cards.length, perCard: cards.map(c => c.querySelectorAll('.paper-pick').length), entries };
+    })()`);
+    check(gExam.total === 25 && gExam.cards === 5 && gExam.perCard.every(n => n === 5), "加入校准卷入口后模考首页仍为五科 × 5 套固定卷（25 个选择器）", JSON.stringify({ total: gExam.total, cards: gExam.cards, perCard: gExam.perCard }));
+    check(gExam.entries.length === 2 && gExam.entries.map(e => e.subject).join(",") === "general,itsms" && gExam.entries.every(e => e.picks === 0), "仅通用基础与 IT 服务各有一个独立校准卷入口，不占固定卷选择器", JSON.stringify(gExam.entries.map(e => e.subject)));
+    check(gExam.entries[0].title === "历史校准卷（2024-08）" && gExam.entries[1].title === "历史校准卷（2024-03）" && /62 题 · 2024 年 08 月/.test(gExam.entries[0].meta) && /56 题 · 2024 年 03 月/.test(gExam.entries[1].meta), "校准卷入口标注卷名、题量与历史样本年月", gExam.entries.map(e => e.title + " | " + e.meta).join(" || "));
+    check(gExam.entries.every(e => /历史考点校准卷/.test(e.tag) && /不计入 25 套固定卷/.test(e.tag) && !/独立校准卷|独立注册卷/.test(e.tag)) && gExam.entries.every(e => /复用原题库/.test(e.meta) && /可能与固定卷重合/.test(e.meta) && /未考/.test(e.meta)), "入口标明历史考点校准卷、不计入固定卷、复用原题库可能与固定卷重合", gExam.entries[0].tag + " | " + gExam.entries[0].meta);
+    check(gExam.entries.every(e => e.start.indexOf("开始历史校准卷") !== -1) && gExam.entries[0].link === "#/calibration?subject=general" && gExam.entries[1].link === "#/calibration?subject=itsms", "入口提供开始考试按钮与校准说明链接", JSON.stringify(gExam.entries.map(e => [e.start, e.link])));
+    await shot(g, "desktop-exam-calibration-entries");
+
+    // 考情页：历史考点校准卷入口，单独统计、不与 160 条叠加
+    await nav(g, "#/trends?subject=general", "!!document.querySelector('.trends-page') && !!document.querySelector('#trend-calibration')", "考情页校准卷入口");
+    const gTrend = await evaluate(g, `(() => {
+      const sec = document.querySelector('#trend-calibration');
+      const links = Array.from(sec.querySelectorAll('.calib-cross-link')).map(a => ({ subject: a.dataset.subject, href: a.getAttribute('href'), on: a.classList.contains('is-on'), text: a.textContent.replace(/\\s+/g, ' ').trim() }));
+      const statNums = Array.from(document.querySelectorAll('.trend-stats .wm-val')).map(e => e.textContent);
+      const headActions = Array.from(document.querySelectorAll('.page-head-actions a')).map(a => ({ href: a.getAttribute('href'), text: a.textContent.replace(/\\s+/g, ' ').trim() }));
+      return { eyebrow: (sec.querySelector('.eyebrow') || {}).textContent || '', text: sec.textContent.replace(/\\s+/g, ' ').trim(), links, statNums, headActions };
+    })()`);
+    check(gTrend.links.length === 2 && gTrend.links[0].href === "#/calibration?subject=general" && gTrend.links[1].href === "#/calibration?subject=itsms" && gTrend.links[0].on && !gTrend.links[1].on, "考情页（通用基础）提供通用基础 / IT 服务两个校准卷入口，当前科高亮", JSON.stringify(gTrend.links.map(l => [l.subject, l.on])));
+    check(gTrend.links[0].text.indexOf("通用基础 · 历史校准卷（2024-08）") !== -1 && gTrend.links[0].text.indexOf("样本 62 条 · 可用客观 49 条 · 新卷 62 题") !== -1 && gTrend.links[1].text.indexOf("IT 服务 · 历史校准卷（2024-03）") !== -1 && gTrend.links[1].text.indexOf("样本 65 条 · 可用客观 65 条 · 新卷 56 题") !== -1, "考情页入口如实标注两科样本 / 可用客观 / 新卷题数", gTrend.links.map(l => l.text).join(" || "));
+    check(gTrend.eyebrow.indexOf("独立样本线") === -1 && gTrend.eyebrow.indexOf("另一组历史样本") !== -1 && gTrend.eyebrow.indexOf("不与本页 160 条叠加") !== -1 && /不.*合并|不.*相加/.test(gTrend.text), "考情页入口声明历史样本单独统计，不与本页 160 条叠加", gTrend.eyebrow);
+    check(gTrend.headActions.some(a => a.href === "#/calibration?subject=general" && a.text.indexOf("历史考点校准卷") !== -1), "考情页头部提供「历史考点校准卷」按钮", JSON.stringify(gTrend.headActions));
+    await shot(g, "desktop-trends-calibration-entry");
+
+    // 校准页（通用基础）
+    await nav(g, "#/calibration?subject=general", "!!document.querySelector('.calib-page') && !!document.querySelector('#cal-start')", "历史校准卷页（通用基础）");
+    const gPage = await evaluate(g, `(() => {
+      const C = CCAA.CALIBRATION, S = C.subjects.general;
+      const hero = document.querySelector('#calib-hero');
+      const startEl = document.querySelector('#cal-start');
+      const r = startEl.getBoundingClientRect();
+      const tabs = Array.from(document.querySelectorAll('.calib-tab')).map(a => ({ sub: a.dataset.subject, href: a.getAttribute('href'), on: a.classList.contains('is-on'), text: a.textContent.replace(/\\s+/g, ' ').trim() }));
+      const stats = Array.from(document.querySelectorAll('#calib-sample .calib-stat')).map(e => ({ k: (e.querySelector('.calib-stat-val') || {}).textContent || '', l: (e.querySelector('.calib-stat-lab') || {}).textContent || '', cls: e.className }));
+      const sources = Array.from(document.querySelectorAll('#calib-sample .calib-source')).map(e => ({ role: e.dataset.role, href: (e.querySelector('.calib-source-link') || {}).getAttribute('href') || '', target: (e.querySelector('.calib-source-link') || {}).target || '', rel: (e.querySelector('.calib-source-link') || {}).rel || '', note: (e.querySelector('.calib-source-note') || {}).textContent || '', roleText: (e.querySelector('.calib-source-role') || {}).textContent || '' }));
+      const outline = document.querySelector('.calib-outline-link');
+      return {
+        title: document.title,
+        headTitle: (document.querySelector('.page-head .page-title') || {}).textContent || '',
+        heroSubject: hero.dataset.subject, heroPaper: hero.dataset.paper,
+        heroTitle: (hero.querySelector('.calib-hero-title') || {}).textContent || '',
+        heroEyebrow: (hero.querySelector('.calib-hero-eyebrow') || {}).textContent.replace(/\\s+/g, ' ').trim(),
+        facts: Array.from(hero.querySelectorAll('.calib-fact')).map(e => e.textContent.replace(/\\s+/g, ' ').trim()),
+        start: { text: startEl.textContent.replace(/\\s+/g, ' ').trim(), tag: startEl.tagName, w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top), visible: !!(startEl.offsetParent) && r.top < 900 && r.bottom > 0 },
+        descShown: !!(hero.querySelector('.calib-hero-desc') && hero.querySelector('.calib-hero-desc').offsetParent),
+        tabs, stats, sources,
+        outline: outline ? { href: outline.getAttribute('href'), target: outline.target, rel: outline.rel, text: outline.textContent.trim() } : null,
+        diffs: Array.from(document.querySelectorAll('.calib-diff-list li')).map(li => li.textContent.trim()),
+        pageText: document.querySelector('#main').innerText.replace(/\\s+/g, ' '),
+        dataCount: { total: S.sample.total, usable: S.sample.usableObjective, diffs: S.sample.differences.length }
+      };
+    })()`);
+    check(gPage.title.indexOf("通用基础") !== -1 && gPage.title.indexOf("历史考点校准卷") !== -1 && gPage.headTitle.indexOf("历史考点校准卷") !== -1, "校准页标题标注科目与历史考点校准卷", gPage.title + " | " + gPage.headTitle);
+    check(gPage.heroSubject === "general" && gPage.heroPaper === "cal-general" && gPage.heroTitle === "历史校准卷（2024-08）" && gPage.heroEyebrow.indexOf("独立注册卷") === -1 && gPage.heroEyebrow.indexOf("不计入 25 套固定卷") !== -1 && gPage.descShown, "开始考试主卡标明不计入 25 套固定卷，突出开始考试", gPage.heroEyebrow);
+    check(gPage.start.tag === "BUTTON" && gPage.start.text === "开始历史校准卷 · 开始计时" && gPage.start.visible && gPage.start.w >= 160 && gPage.start.h >= 40, "首屏可见「开始历史校准卷 · 开始计时」主按钮", JSON.stringify(gPage.start));
+    check(gPage.facts.length === 4 && gPage.facts.join(" | ").indexOf("62 题 · 满分 100 分") !== -1 && gPage.facts.join(" | ").indexOf("30 单选 · 20 多选 · 10 判断 · 2 问答") !== -1 && gPage.facts.join(" | ").indexOf("120 分钟 · 70 分合格") !== -1 && gPage.facts.join(" | ").indexOf("62 条（可用客观 49 条）") !== -1, "主卡事实行写明新卷题量 / 题型 / 计时与合格 / 样本数", gPage.facts.join(" | "));
+    check(gPage.tabs.length === 2 && gPage.tabs[0].href === "#/calibration?subject=general" && gPage.tabs[1].href === "#/calibration?subject=itsms" && gPage.tabs[0].on && !gPage.tabs[1].on && gPage.tabs[0].text.indexOf("样本 62 条 · 新卷 62 题") !== -1 && gPage.tabs[1].text.indexOf("样本 65 条 · 新卷 56 题") !== -1, "两科校准卷标签可切换，当前科高亮", JSON.stringify(gPage.tabs));
+    check(gPage.stats.length === 5 && gPage.stats.map(s => s.k).join("|") === "62 条|49 条|3 条|8 条|2 条" && gPage.stats[1].cls.indexOf("is-mint") !== -1, "通用样本口径：62 条 / 可用客观 49 / 缺选项 3 / 缺失 8 / 问答 2", gPage.stats.map(s => s.k).join("|"));
+    check(gPage.sources.length === 1 && gPage.sources[0].role === "主要来源" && gPage.sources[0].roleText === "主要来源" && gPage.sources[0].href === "https://m.163.com/dy/article/JA77LKQS0518VDS4.html" && gPage.sources[0].target === "_blank" && gPage.sources[0].rel === "noopener noreferrer" && /第三方/.test(gPage.sources[0].note), "通用来源链接指向真实网易号页面，新窗口 + noopener noreferrer 并注明第三方未核实", JSON.stringify(gPage.sources[0]));
+    check(!!gPage.outline && gPage.outline.href === "https://www.ccaa.org.cn/#/ksdg" && gPage.outline.target === "_blank" && gPage.outline.rel === "noopener noreferrer" && gPage.outline.text.indexOf("中国认证认可协会 · 考试大纲") !== -1, "大纲外链指向中国认证认可协会考试大纲页，不出现本地路径", JSON.stringify(gPage.outline));
+    check(gPage.diffs.length === gPage.dataCount.diffs && gPage.diffs.length >= 3 && /旧版|现行大纲/.test(gPage.diffs.join(" ")) && /不复制|不保存/.test(gPage.diffs.join(" ")), "展示旧版差异与使用提醒（" + gPage.diffs.length + " 条）", gPage.diffs[0].slice(0, 60));
+    check(!/work\/|sy[1-5]\.txt|\.txt/.test(gPage.pageText), "校准页不出现本地文件路径", (gPage.pageText.match(/work\/|\.txt/) || [""])[0]);
+    check(!/CCAA\.BANK|独立样本线|独立注册卷|独立校准卷|未标注|不推测|卷 ID|生成种子/.test(gPage.pageText), "校准页不出现 CCAA.BANK / 独立样本线 / 独立注册卷 / 未标注等面向用户的技术措辞", (gPage.pageText.match(/CCAA\.BANK|独立样本线|独立注册卷|独立校准卷|未标注|不推测|卷 ID|生成种子/) || [""])[0]);
+    await shot(g, "desktop-calibration-general");
+
+    // 逐题考点：62 条、筛选、折叠与跳转
+    const gItems = await evaluate(g, `(() => {
+      const S = CCAA.CALIBRATION.subjects.general;
+      const els = Array.from(document.querySelectorAll('#calib-item-list .calib-item'));
+      const byStatus = {};
+      S.items.forEach(it => { byStatus[it.status] = (byStatus[it.status] || 0) + 1; });
+      const pick = n => { const e = els[n - 1]; return { seq: e.dataset.seq, status: e.dataset.status, chapter: e.dataset.chapter, type: e.dataset.type, typeClass: (e.querySelector('.calib-type') || {}).className || '', seqText: (e.querySelector('.calib-seq') || {}).textContent || '', typeText: (e.querySelector('.calib-type') || {}).textContent || '', theme: (e.querySelector('.calib-theme') || {}).textContent || '', sub: (e.querySelector('.calib-item-sub') || {}).textContent || '', statusText: (e.querySelector('.calib-status') || {}).textContent || '', note: (e.querySelector('.calib-item-note') || {}).textContent.replace(/\\s+/g, ' ').trim() || '', rows: Array.from(e.querySelectorAll('.calib-kv-row')).map(r => r.querySelector('dt').textContent + '：' + r.querySelector('dd').textContent.replace(/\\s+/g, ' ').trim()) }; };
+      return {
+        n: els.length,
+        count: (document.querySelector('#calib-items-count') || {}).textContent || '',
+        legend: Array.from(document.querySelectorAll('#calib-items .calib-legend .calib-basis-kind')).map(e => e.textContent.trim()),
+        byStatus, dataStatus: byStatus,
+        seqs: els.map(e => e.dataset.seq).join(","),
+        types: els.map(e => e.dataset.type),
+        typeBadText: els.filter(e => /未标注|不推测|objective|unknown/.test(e.textContent + ' ' + e.dataset.type + ' ' + ((e.querySelector('.calib-type') || {}).className || ''))).length,
+        first: pick(1), noOpt: pick(20), missing: pick(26), miss50: pick(50), miss59: pick(59), miss60: pick(60), multi1: pick(31), judge1: pick(51), essay: pick(61), last: pick(62),
+        filterChapters: Array.from(document.querySelectorAll('.calib-filter')).map(b => ({ ch: b.dataset.chapter, text: b.textContent.replace(/\\s+/g, ' ').trim() })),
+        filterStatuses: Array.from(document.querySelectorAll('.calib-sfilter')).map(b => ({ st: b.dataset.status, text: b.textContent.replace(/\\s+/g, ' ').trim() })),
+        g1Data: S.items.filter(it => it.chapterId === 'g1').length,
+        missingData: S.items.filter(it => it.status === 'missing').length,
+        g1MissingData: S.items.filter(it => it.chapterId === 'g1' && it.status === 'missing').length
+      };
+    })()`);
+    check(gItems.n === 62 && gItems.count === "显示 62 / 62 条" && gItems.seqs === Array.from({ length: 62 }, (_, i) => String(i + 1)).join(","), "逐题考点列出 62 条（题序 1–62 连续）并显示计数", gItems.count);
+    check(gItems.legend.length === 4 && gItems.legend[0] === "标准条款" && gItems.legend[1].indexOf("标准") === 0 && gItems.legend[1].indexOf("只列标准名") !== -1 && gItems.legend[2] === "大纲" && gItems.legend[3].indexOf("法规") === 0 && gItems.legend[3].indexOf("现行有效") !== -1, "依据图例区分标准条款 / 标准（只列标准名）/ 大纲 / 法规（现行有效版本为准）", gItems.legend.join("|"));
+    check(JSON.stringify(gItems.byStatus) === JSON.stringify({ usable: 49, "no-options": 3, missing: 8, essay: 2 }), "页面条目状态分布与数据一致：可用 49 / 缺选项 3 / 缺失 8 / 问答 2", JSON.stringify(gItems.byStatus));
+    check(gItems.first.seqText === "01" && gItems.first.theme === "工具箱层次" && gItems.first.status === "usable" && gItems.first.sub.indexOf("第 3 章") !== -1 && gItems.first.rows.length === 7 && gItems.first.rows[0].indexOf("第 1 题（原页题号）") !== -1 && gItems.first.rows[1] === "题型：单选（原卷第 1–30 题分段）" && gItems.first.type === "single" && gItems.first.typeText === "单选" && gItems.first.typeClass.indexOf("type-single") !== -1 && gItems.first.note.indexOf("原卷第 1–30 题分段") !== -1 && gItems.first.note.indexOf("单选") !== -1, "第 1 条：题序 01、主题「工具箱层次」、具体题型单选（原卷第 1–30 题分段）、7 个字段", JSON.stringify(gItems.first.rows.slice(0, 4)));
+    check(gItems.types.length === 62 && gItems.types.slice(0, 30).every(t => t === "single") && gItems.types.slice(30, 50).every(t => t === "multi") && gItems.types.slice(50, 60).every(t => t === "judge") && gItems.types.slice(60).every(t => t === "essay") && gItems.typeBadText === 0, "62 条逐题按题号分段标具体题型：1–30 单选 / 31–50 多选 / 51–60 判断 / 61–62 问答（无未标注 / objective / unknown）", JSON.stringify(gItems.types.slice(0, 3)));
+    check(gItems.multi1.type === "multi" && gItems.multi1.typeText === "多选" && gItems.multi1.typeClass.indexOf("type-multi") !== -1 && gItems.judge1.type === "judge" && gItems.judge1.typeText === "判断" && gItems.judge1.typeClass.indexOf("type-judge") !== -1, "第 31 题标多选、第 51 题标判断，条目徽标样式对应具体题型", [gItems.multi1.typeText, gItems.judge1.typeText].join("|"));
+    check(gItems.noOpt.status === "no-options" && gItems.noOpt.chapter === "g5" && gItems.noOpt.type === "single" && gItems.noOpt.rows.some(r => r === "题型：单选（原卷第 1–30 题分段）") && gItems.missing.status === "missing" && gItems.missing.chapter === "none" && gItems.missing.theme === "整题缺失" && gItems.missing.rows.some(r => r === "依据：—") && gItems.missing.sub.indexOf("未归类") !== -1 && gItems.missing.type === "single" && gItems.missing.typeText === "单选" && gItems.missing.typeClass.indexOf("type-single") !== -1 && gItems.missing.rows.some(r => r === "题型：单选（原卷第 1–30 题分段）") && gItems.missing.note.indexOf("整题缺失") !== -1 && gItems.missing.note.indexOf("原卷第 1–30 题分段") !== -1 && gItems.missing.note.indexOf("单选") !== -1, "缺选项题（第 20 题）与整题缺失题（第 26 题）按原样标注，缺失题无章节 / 依据但仍按分段标单选", JSON.stringify({ noOpt: gItems.noOpt.status, missing: gItems.missing.rows }));
+    check(gItems.miss50.type === "multi" && gItems.miss50.typeText === "多选" && gItems.miss50.rows.some(r => r === "题型：多选（原卷第 31–50 题分段）") && gItems.miss59.type === "judge" && gItems.miss60.type === "judge" && gItems.miss59.rows.some(r => r === "题型：判断（原卷第 51–60 题分段）") && gItems.miss59.status === "missing" && gItems.miss60.status === "missing", "缺失的第 50 题标多选、第 59 / 60 题标判断（按所在题号分段）", [gItems.miss50.type, gItems.miss59.type, gItems.miss60.type].join("|"));
+    check(gItems.essay.status === "essay" && gItems.essay.type === "essay" && gItems.essay.typeText === "问答" && gItems.essay.typeClass.indexOf("type-essay") !== -1 && gItems.essay.chapter === "g7" && gItems.last.status === "essay" && gItems.last.chapter === "g4" && gItems.last.rows[0].indexOf("第 62 题") !== -1 && gItems.last.rows[1] === "题型：问答（原卷第 61–62 题分段）", "第 61、62 题为问答（原卷第 61–62 题分段），独立展示并归入第 7 / 第 4 章", JSON.stringify([gItems.essay.chapter, gItems.last.chapter]));
+    check(gItems.filterChapters.length === 9 && gItems.filterChapters[0].ch === "all" && gItems.filterChapters[1].text.indexOf("第 1 章") !== -1 && gItems.filterStatuses.length === 5, "筛选器含全部 + 8 章，以及全部状态 + 4 种状态", JSON.stringify(gItems.filterChapters.map(b => b.text)));
+
+    // 展开第 1 条：依据 + 讲义 + 练习
+    await evaluate(g, "document.querySelector('#calib-item-list .calib-item[data-seq=\"1\"] summary').click()");
+    await sleep(120);
+    const gFirst = await evaluate(g, `(() => {
+      const e = document.querySelector('#calib-item-list .calib-item[data-seq="1"]');
+      const learn = e.querySelector('.calib-learn'), practice = e.querySelector('.calib-practice');
+      return {
+        open: e.open,
+        basisKind: (e.querySelector('.calib-basis-kind') || {}).textContent || '',
+        basisClass: (e.querySelector('.calib-basis-kind') || {}).className || '',
+        basisText: (e.querySelector('.calib-basis-text') || {}).textContent || '',
+        learnHref: learn ? learn.getAttribute('href') : '', learnText: learn ? learn.textContent.trim() : '',
+        practiceHref: practice ? practice.getAttribute('href') : '', practiceText: practice ? practice.textContent.trim() : '',
+        note: (e.querySelector('.calib-item-note') || {}).textContent.replace(/\\s+/g, ' ').trim() || '',
+        typeRow: (Array.from(e.querySelectorAll('.calib-kv-row')).find(r => (r.querySelector('dt') || {}).textContent === '题型') || {}).textContent || ''
+      };
+    })()`);
+    check(gFirst.open && gFirst.basisKind === "大纲" && gFirst.basisClass.indexOf("is-outline") !== -1 && gFirst.basisText.indexOf("CCAA-TR-101-02:2025") !== -1, "点开条目显示依据并标明类型（第 1 条为大纲）", gFirst.basisKind + " | " + gFirst.basisText.slice(0, 40));
+    check(gFirst.learnHref === "#/learn/general/g3" && gFirst.practiceHref === "#/practice/run?subject=general&chapters=g3&count=5&order=smart" && gFirst.practiceText === "相关章节原创练习 · 5 题" && gFirst.note.length > 10 && gFirst.note.indexOf("原卷第 1–30 题分段") !== -1 && gFirst.note.indexOf("单选") !== -1 && !/未标注|不推测/.test(gFirst.note + gFirst.typeRow) && gFirst.typeRow === "题型单选（原卷第 1–30 题分段）", "每条可直达对应章节讲义与该章相关章节原创练习（5 题）；展开后题型与说明按分段标具体题型", gFirst.learnHref + " | " + gFirst.practiceHref + " | " + gFirst.typeRow);
+    await shot(g, "desktop-calibration-items-open");
+
+    // 筛选：章节 → 状态 → 组合
+    await evaluate(g, "document.querySelector('.calib-filter[data-chapter=\"g1\"]').click()");
+    await sleep(140);
+    const f1 = await evaluate(g, "({ visible: Array.from(document.querySelectorAll('#calib-item-list .calib-item')).filter(e => !e.hidden).length, count: document.querySelector('#calib-items-count').textContent, note: document.querySelector('#calib-filter-note').textContent, on: document.querySelector('.calib-filter[data-chapter=\"g1\"]').classList.contains('is-on') && document.querySelector('.calib-filter[data-chapter=\"g1\"]').getAttribute('aria-pressed') === 'true' })");
+    check(f1.visible === gItems.g1Data && f1.count === "显示 " + gItems.g1Data + " / 62 条" && f1.on && f1.note.indexOf("第 1 章") !== -1, "按第 1 章筛选：只显示 " + gItems.g1Data + " 条并更新计数与说明", JSON.stringify(f1));
+    await evaluate(g, "document.querySelector('.calib-filter[data-chapter=\"all\"]').click(); document.querySelector('.calib-sfilter[data-status=\"missing\"]').click()");
+    await sleep(140);
+    const f2 = await evaluate(g, "({ visible: Array.from(document.querySelectorAll('#calib-item-list .calib-item')).filter(e => !e.hidden).length, count: document.querySelector('#calib-items-count').textContent, note: document.querySelector('#calib-filter-note').textContent })");
+    check(f2.visible === gItems.missingData && f2.visible === 8 && f2.count === "显示 8 / 62 条" && f2.note.indexOf("缺失") !== -1, "按状态筛选「缺失」：显示 8 条整题缺失条目", JSON.stringify(f2));
+    await evaluate(g, "document.querySelector('.calib-filter[data-chapter=\"g1\"]').click()");
+    await sleep(140);
+    const f3 = await evaluate(g, "({ visible: Array.from(document.querySelectorAll('#calib-item-list .calib-item')).filter(e => !e.hidden).length, count: document.querySelector('#calib-items-count').textContent, note: document.querySelector('#calib-filter-note').textContent })");
+    check(f3.visible === gItems.g1MissingData && f3.visible === 0 && f3.count === "显示 0 / 62 条" && f3.note.indexOf("第 1 章") !== -1 && f3.note.indexOf("缺失") !== -1, "章节 + 状态组合筛选（第 1 章 × 缺失 = 0 条）", JSON.stringify(f3));
+    await evaluate(g, "document.querySelector('.calib-filter[data-chapter=\"all\"]').click(); document.querySelector('.calib-sfilter[data-status=\"all\"]').click()");
+    await sleep(140);
+    const f4 = await evaluate(g, "({ visible: Array.from(document.querySelectorAll('#calib-item-list .calib-item')).filter(e => !e.hidden).length, count: document.querySelector('#calib-items-count').textContent })");
+    check(f4.visible === 62 && f4.count === "显示 62 / 62 条", "重置筛选后恢复 62 条", JSON.stringify(f4));
+
+    // 全部展开 / 收起
+    await evaluate(g, "document.querySelector('#calib-toggle-all').click()");
+    await sleep(140);
+    const t1 = await evaluate(g, "({ open: Array.from(document.querySelectorAll('#calib-item-list .calib-item')).filter(e => e.open).length, text: document.querySelector('#calib-toggle-all').textContent.trim(), pressed: document.querySelector('#calib-toggle-all').getAttribute('aria-pressed') })");
+    check(t1.open === 62 && t1.text === "收起全部归类" && t1.pressed === "true", "「展开全部归类」可一次展开 62 条", JSON.stringify(t1));
+    await shot(g, "desktop-calibration-items-filter");
+    await evaluate(g, "document.querySelector('#calib-toggle-all').click()");
+    await sleep(140);
+    const t2 = await evaluate(g, "({ open: Array.from(document.querySelectorAll('#calib-item-list .calib-item')).filter(e => e.open).length, text: document.querySelector('#calib-toggle-all').textContent.trim(), pressed: document.querySelector('#calib-toggle-all').getAttribute('aria-pressed') })");
+    check(t2.open === 0 && t2.text === "展开全部归类" && t2.pressed === "false", "再次点击折叠全部归类", JSON.stringify(t2));
+
+    // 各章客观题数量对照表
+    const gCmp = await evaluate(g, `(() => {
+      const rows = Array.from(document.querySelectorAll('#calib-compare .calib-compare-table tbody tr')).map(tr => Array.from(tr.querySelectorAll('th,td')).map(c => c.textContent.replace(/\\s+/g, ' ').trim()));
+      const foot = Array.from(document.querySelectorAll('#calib-compare .calib-compare-table tfoot tr > *')).map(c => c.textContent.replace(/\\s+/g, ' ').trim());
+      const heads = Array.from(document.querySelectorAll('#calib-compare .calib-compare-table thead th')).map(c => c.textContent.trim());
+      const data = CCAA.CALIBRATION.subjects.general.compare;
+      return { rows, foot, heads, data: data.rows.map(r => [r.paper1, r.fixedAvg, r.sample, r.newPaper]), totals: data.totals };
+    })()`);
+    check(gCmp.rows.length === 8 && gCmp.rows[0][0].indexOf("1") === 0 && gCmp.rows[0][0].indexOf("合格评定基本概念与术语") !== -1 && gCmp.rows[0].slice(1).join("|") === "9|7.80|5|7", "对照表第 1 行：原卷 1 为 9、五套平均 7.80、样本可用 5、新卷 7", gCmp.rows[0].join(" | "));
+    check(gCmp.rows.map(r => r.slice(1)).every((r, i) => r.join("|") === gCmp.data[i][0] + "|" + Number(gCmp.data[i][1]).toFixed(2) + "|" + gCmp.data[i][2] + "|" + gCmp.data[i][3]), "8 行对照数字与独立复算数据一致", JSON.stringify(gCmp.rows.map(r => r.slice(1))));
+    check(gCmp.rows.map(r => r[4]).join(",") === "7,6,8,11,7,5,10,6" && gCmp.rows.map(r => r[3]).join(",") === "5,3,6,12,6,3,10,4" && gCmp.foot.join("|") === "合计（客观题）|60|60|49|60", "新卷各章 7/6/8/11/7/5/10/6 合计 60；样本合计 49；表尾合计正确", gCmp.foot.join(" | "));
+    check(/原卷 1/.test(gCmp.heads[1]) && /五套固定卷平均/.test(gCmp.heads[2]) && /历史样本可用客观题/.test(gCmp.heads[3]) && /新校准卷/.test(gCmp.heads[4]), "对照表表头明确四列口径", gCmp.heads.join(" | "));
+
+    // 算法说明、混合明细与口径声明
+    const gAlgo = await evaluate(g, `(() => {
+      const rows = Array.from(document.querySelectorAll('#calib-algo .calib-algo-row')).map(r => r.textContent.replace(/\\s+/g, ' ').trim());
+      const cmd = (document.querySelector('#calib-algo .calib-cmd') || {}).textContent || '';
+      const d = document.querySelector('#calib-mix-detail');
+      if (d) d.querySelector('summary').click();
+      const mixRows = Array.from(document.querySelectorAll('#calib-mix-detail .calib-mix-table tbody tr')).map(tr => Array.from(tr.querySelectorAll('td')).map(c => c.textContent.trim()));
+      const mixFoot = Array.from(document.querySelectorAll('#calib-mix-detail .calib-mix-table tfoot td')).map(c => c.textContent.trim());
+      const subj = Array.from(document.querySelectorAll('.calib-subj-item')).map(li => ({ qid: li.dataset.qid, type: li.dataset.type, meta: (li.querySelector('.calib-subj-meta') || {}).textContent || '', reason: (li.querySelector('.calib-subj-reason') || {}).textContent || '' }));
+      const bp = Array.from(document.querySelectorAll('.calib-bp-table tbody tr')).map(tr => Array.from(tr.querySelectorAll('td')).map(c => c.textContent.trim()));
+      const bpFoot = Array.from(document.querySelectorAll('.calib-bp-table tfoot td')).map(c => c.textContent.trim());
+      const meta = Array.from(document.querySelectorAll('.calib-paper-meta .chip')).map(c => c.textContent.trim());
+      return {
+        rows, cmd, mixOpen: d ? d.open : false, mixRows, mixFoot, subj, bp, bpFoot, meta,
+        notices: Array.from(document.querySelectorAll('#calib-notices .calib-notice-list li')).map(li => li.textContent.trim()),
+        foot: (document.querySelector('.calib-footnote') || {}).textContent.replace(/\\s+/g, ' ').trim() || '',
+        dataNotices: CCAA.CALIBRATION.notices.length,
+        reuseNote: Array.from(document.querySelectorAll('.calib-struct .calib-inline-note')).map(e => e.textContent.replace(/\\s+/g, ' ').trim()).join(' ')
+      };
+    })()`);
+    check(gAlgo.rows.length === 8 && gAlgo.rows[0].indexOf("50 / 50 混合口径") !== -1 && gAlgo.rows.join(" ").indexOf("教学选择") !== -1 && gAlgo.rows.join(" ").indexOf("最大余数") !== -1 && gAlgo.cmd === "node tools/build-calibration.mjs --check", "算法说明含 50/50 混合口径、教学选择声明、最大余数与离线校验命令", gAlgo.cmd);
+    check(gAlgo.mixOpen && gAlgo.mixRows.length === 8 && gAlgo.mixRows[0].join("|") === "第 1 章|5|10.2%|7.80|13.0%|6.9612|6 + 0.9612|7" && gAlgo.mixFoot.join("|") === "合计|49|100.0%|60|100.0%|59.9999|—|60", "混合明细表 8 行可展开，第 1 章原值 6.9612 → 6 + 0.9612 → 7，合计 60", gAlgo.mixRows[0].join(" | "));
+    check(gAlgo.subj.length === 2 && gAlgo.subj.map(s => s.qid).join(",") === "GEN-E-001,GEN-E-006" && gAlgo.subj[0].meta === "第 7 章 · 10 分" && gAlgo.subj[1].meta === "第 4 章 · 10 分" && gAlgo.subj[0].reason.indexOf("优先") !== -1, "通用主观题为 2 道问答：GEN-E-001（第 7 章）/ GEN-E-006（第 4 章），各 10 分", JSON.stringify(gAlgo.subj.map(s => s.qid + " " + s.meta)));
+    check(gAlgo.bp.length === 4 && gAlgo.bp.map(r => r[0] + ":" + r[1]).join(",") === "单项选择题:30 题,多项选择题:20 题,判断题:10 题,问答题:2 题" && gAlgo.bpFoot.join("|") === "合计|62 题|—|100 分" && gAlgo.meta.length === 3 && gAlgo.meta[0] === "新校准卷 · 62 题" && gAlgo.meta[1] === "卷内不重复" && gAlgo.meta[2] === "固定种子可复现", "新卷结构表：30 单选 / 20 多选 / 10 判断 / 2 问答，共 62 题 100 分；标识为用户可读文案", JSON.stringify(gAlgo.bp));
+    check(gAlgo.notices.length === 7 && gAlgo.notices.length === gAlgo.dataNotices && gAlgo.notices.join(" ").indexOf("不与历年考情分析的 160 条") !== -1 && gAlgo.notices.join(" ").indexOf("独立样本线") === -1 && gAlgo.foot.indexOf("不并入历年考情分析的 160 条") !== -1 && gAlgo.foot.indexOf("独立样本线") === -1, "口径与声明 7 条，明确历史样本单独统计、不并入 160 条", String(gAlgo.notices.length));
+    check(/全部复用本站原题库原题号/.test(gAlgo.reuseNote) && !/CCAA\.BANK/.test(gAlgo.reuseNote) && /重合题数：固定卷 1 9 题 · 固定卷 2 12 题/.test(gAlgo.reuseNote) && /固定卷 5 13 题/.test(gAlgo.reuseNote) && /可能与固定卷或练习中的题目重合/.test(gAlgo.reuseNote), "复用说明：全部复用本站原题库原题号（不出现 CCAA.BANK），标明与固定卷 1–5 的重合题数", gAlgo.reuseNote.slice(0, 120));
+
+    // 开始历史校准卷 → 作答 → 刷新续考 → 交卷 → 自评卡 → 结果页
+    await evaluate(g, "window.scrollTo(0, 0); document.querySelector('#cal-start').click()");
+    await waitFor(g, "location.hash === '#/exam/run' && !!document.querySelector('#exam-timer-text') && !!document.querySelector('.exam-top-name') && document.querySelector('#exam-count').textContent.indexOf('已答 0 / 62') !== -1", "开始通用校准卷");
+    await sleep(320);
+    const gRun = await evaluate(g, `(() => {
+      const s = CCAA.services.getActiveSession();
+      const b = CCAA.BANK.general;
+      const first = b.questions.filter(x => x.id === s.paper[0])[0];
+      return {
+        paperKind: s.paperKind, paperNo: s.paperNo, paperId: s.paperId, paperTitle: s.paperTitle, len: s.paper.length,
+        top: (document.querySelector('.exam-top-name') || {}).textContent || '', title: document.title,
+        cells: document.querySelectorAll('.sheet-cell').length, count: document.querySelector('#exam-count').textContent,
+        timer: (document.querySelector('#exam-timer-text') || {}).textContent || '',
+        stemOk: ((document.querySelector('.exam-main .q-stem') || {}).textContent || '') === first.stem,
+        firstId: s.paper[0]
+      };
+    })()`);
+    check(gRun.paperKind === "calibration" && gRun.paperNo === null && gRun.paperId === "cal-general" && gRun.paperTitle === "历史校准卷（2024-08）" && gRun.len === 62, "开考后会话记为独立校准卷：paperKind=calibration、paperNo=null、paperId=cal-general、62 题", JSON.stringify({ kind: gRun.paperKind, no: gRun.paperNo, id: gRun.paperId, len: gRun.len }));
+    check(gRun.top.indexOf("历史校准卷（2024-08）") !== -1 && gRun.title.indexOf("历史校准卷（2024-08）") !== -1 && gRun.cells === 62 && gRun.count.indexOf("已答 0 / 62") !== -1 && /^\d{1,2}:\d{2}:\d{2}$/.test(gRun.timer), "考试页顶栏 / 标题显示校准卷名，答题卡 62 格且计时启动", gRun.top + " | " + gRun.timer);
+    check(gRun.stemOk && gRun.firstId === "GEN-S-035", "卷面首题复用原题库题号 GEN-S-035，题干未改", gRun.firstId);
+    await shot(g, "desktop-calibration-exam-run");
+
+    await evaluate(g, "document.querySelector('.exam-main .opt').click()");
+    await waitFor(g, "document.querySelector('#exam-count').textContent.indexOf('已答 1 / 62') !== -1", "校准卷作答计数");
+    await sleep(200);
+    await g.cdp.send("Page.reload");
+    await waitFor(g, "location.hash === '#/exam/run' && !!document.querySelector('#exam-timer-text') && !!document.querySelector('.exam-top-name') && document.querySelector('#exam-count').textContent.indexOf('已答 1 / 62') !== -1", "刷新续考校准卷", 10000);
+    await sleep(300);
+    const gResume = await evaluate(g, "({ top: document.querySelector('.exam-top-name').textContent, count: document.querySelector('#exam-count').textContent, s: (() => { const s = CCAA.services.getActiveSession(); return { kind: s.paperKind, no: s.paperNo, id: s.paperId, title: s.paperTitle }; })(), pressed: Array.from(document.querySelectorAll('.exam-main .opt')).filter(o => o.getAttribute('aria-pressed') === 'true').length, cells: document.querySelectorAll('.sheet-cell').length })");
+    check(gResume.top.indexOf("历史校准卷（2024-08）") !== -1 && gResume.count.indexOf("已答 1 / 62") !== -1 && gResume.s.kind === "calibration" && gResume.s.no === null && gResume.s.id === "cal-general" && gResume.pressed === 1 && gResume.cells === 62, "刷新后续考仍为通用校准卷，已答与选中状态恢复", JSON.stringify(gResume));
+
+    await evaluate(g, "document.querySelector('#exam-submit').click()");
+    await waitFor(g, "!!document.querySelector('#exam-submit-ok')", "校准卷交卷确认");
+    await evaluate(g, "document.querySelector('#exam-submit-ok').click()");
+    await waitFor(g, "location.hash.indexOf('#/exam/result') === 0 && !!document.querySelector('.result-title') && !!document.querySelector('#self-assess')", "校准卷成绩页");
+    await sleep(320);
+    const gResult = await evaluate(g, `(() => {
+      const rec = CCAA.services.listExams()[0];
+      const redo = document.querySelector('.result-actions a[data-redo]');
+      return {
+        title: (document.querySelector('.result-title') || {}).textContent || '',
+        meta: (document.querySelector('.result-meta') || {}).textContent || '',
+        sa: document.querySelectorAll('.sa-card').length,
+        saIds: Array.from(document.querySelectorAll('.sa-card')).map(c => c.dataset.qid),
+        verdict: (document.querySelector('.result-verdict') || {}).innerText.replace(/\\s+/g, ' ').trim(),
+        rec: { kind: rec.paperKind, no: rec.paperNo, id: rec.paperId, title: rec.paperTitle, label: CCAA.services.paperLabel(rec) },
+        redo: redo ? { href: redo.getAttribute('href'), text: redo.textContent.replace(/\\s+/g, ' ').trim(), dataset: redo.dataset.redo } : null,
+        review: document.querySelectorAll('.review-q, .review-item, .review-card').length
+      };
+    })()`);
+    check(gResult.title.indexOf("历史校准卷（2024-08）") !== -1 && gResult.title.indexOf("成绩") !== -1 && gResult.meta.indexOf("历史校准卷（2024-08）") !== -1 && gResult.meta.indexOf("62 题") !== -1, "成绩页标题与信息栏标注「历史校准卷（2024-08）」与 62 题", gResult.title + " | " + gResult.meta.slice(0, 70));
+    check(gResult.rec.kind === "calibration" && gResult.rec.no === null && gResult.rec.id === "cal-general" && gResult.rec.label === "历史校准卷（2024-08）", "交卷记录保留校准卷字段（不改写成固定卷号）", JSON.stringify(gResult.rec));
+    check(gResult.sa === 2 && gResult.saIds.join(",") === "GEN-E-001,GEN-E-006" && /待自评/.test(gResult.verdict) && gResult.review > 0, "通用校准卷结果页有 2 道问答题自评卡（GEN-E-001 / GEN-E-006），未自评不判合格", JSON.stringify({ sa: gResult.saIds, verdict: gResult.verdict.slice(0, 50) }));
+    check(!!gResult.redo && gResult.redo.dataset === "calibration" && gResult.redo.href === "#/calibration?subject=general" && gResult.redo.text.indexOf("再做一次历史校准卷") !== -1, "「再做一次」指向 #/calibration?subject=general 而非固定卷", JSON.stringify(gResult.redo));
+    await shot(g, "desktop-calibration-result");
+
+    // 历史记录：校准卷标签；备份导出字段；旧记录仍为「旧版整卷」
+    await nav(g, "#/history", "document.querySelectorAll('.history-row').length >= 1", "校准卷历史记录");
+    const gHist = await evaluate(g, "({ chips: Array.from(document.querySelectorAll('.history-row .chip-paper')).map(e => e.textContent.trim()), titles: Array.from(document.querySelectorAll('.history-row-title')).map(e => e.innerText.replace(/\\s+/g, ' ').trim()) })");
+    check(gHist.chips.length === 1 && gHist.chips[0] === "历史校准卷（2024-08）" && gHist.titles[0].indexOf("历史校准卷（2024-08）") !== -1, "历史记录以「历史校准卷（2024-08）」标签显示，不写成固定卷", JSON.stringify(gHist.chips));
+    await nav(g, "#/data", "!!document.querySelector('#export-text')", "校准卷数据备份");
+    await evaluate(g, "document.querySelector('#export-copy').click()");
+    await waitFor(g, "document.querySelector('#export-text').value.length > 50", "生成含校准卷的备份文本");
+    const gExp = await evaluate(g, "JSON.parse(document.querySelector('#export-text').value)");
+    const gExpExam = gExp && gExp.data && gExp.data.exams && gExp.data.exams[0];
+    check(!!gExpExam && gExpExam.paperKind === "calibration" && gExpExam.paperNo === null && gExpExam.paperId === "cal-general" && gExpExam.paperTitle === "历史校准卷（2024-08）", "备份 JSON 中校准卷记录带 paperKind=calibration / paperNo=null / paperId=cal-general", JSON.stringify({ kind: gExpExam && gExpExam.paperKind, no: gExpExam && gExpExam.paperNo, id: gExpExam && gExpExam.paperId }));
+
+    // 注入一条无卷号 / 无 paperKind 的旧版记录 → 历史同时显示校准卷与旧版整卷
+    const gLegacy = await evaluate(g, `(() => {
+      const key = "ccaa-study:v1:exams";
+      const arr = JSON.parse(localStorage.getItem(key) || "[]");
+      const legacy = JSON.parse(JSON.stringify(arr[0]));
+      delete legacy.paperKind; delete legacy.paperNo; delete legacy.paperId; delete legacy.paperTitle;
+      legacy.id = "ex-legacy-cal-browser";
+      legacy.submittedAt = arr[0].submittedAt - 1500; legacy.startedAt = arr[0].startedAt - 1500; legacy.endAt = arr[0].endAt - 1500;
+      arr.push(legacy);
+      localStorage.setItem(key, JSON.stringify(arr));
+      return { count: arr.length };
+    })()`);
+    check(gLegacy.count === 2, "本机写入一条旧版记录（无 paperKind / 卷号）", JSON.stringify(gLegacy));
+    await g.cdp.send("Page.reload");
+    await waitFor(g, "document.querySelector('#main') && document.querySelector('#main').children.length > 0 && !document.querySelector('.boot') && location.hash.indexOf('#/data') === 0", "重载数据页", 10000);
+    await nav(g, "#/history", "document.querySelectorAll('.history-row').length === 2", "校准卷 + 旧记录历史");
+    const gHist2 = await evaluate(g, "({ chips: Array.from(document.querySelectorAll('.history-row .chip-paper')).map(e => e.textContent.trim()), texts: Array.from(document.querySelectorAll('.history-row')).map(r => r.innerText.replace(/\\s+/g, ' ').trim()) })");
+    check(gHist2.chips.length === 2 && gHist2.chips.indexOf("历史校准卷（2024-08）") !== -1 && gHist2.chips.indexOf("旧版整卷") !== -1 && gHist2.texts.some(t => t.indexOf("旧版整卷") !== -1), "历史记录区分「历史校准卷（2024-08）」与「旧版整卷」，旧数据仍兼容", JSON.stringify(gHist2.chips));
+    await nav(g, "#/exam/result?id=ex-legacy-cal-browser", "!!document.querySelector('.result-title')", "旧记录成绩页");
+    await sleep(220);
+    const gOld = await evaluate(g, "({ title: document.querySelector('.result-title').textContent, label: CCAA.services.paperLabel(CCAA.services.getExam('ex-legacy-cal-browser')), no: CCAA.services.getExam('ex-legacy-cal-browser').paperNo })");
+    check(gOld.label === "旧版整卷" && gOld.no === null && gOld.title.indexOf("旧版整卷") !== -1, "旧版记录成绩页仍标为「旧版整卷」", gOld.title);
+    await shot(g, "desktop-history-calibration");
+
+    // IT 服务校准卷：样本 65 条 / 新卷 56 题 / 2 来源（同月不重复计）/ 2 问答 + 4 案例
+    await nav(g, "#/calibration?subject=itsms", "!!document.querySelector('.calib-page') && document.querySelector('.calib-page').dataset.subject === 'itsms' && !!document.querySelector('#cal-start')", "历史校准卷页（IT 服务）");
+    const gIt = await evaluate(g, `(() => {
+      const S = CCAA.CALIBRATION.subjects.itsms;
+      const hero = document.querySelector('#calib-hero');
+      const startEl = document.querySelector('#cal-start');
+      const r = startEl.getBoundingClientRect();
+      const sources = Array.from(document.querySelectorAll('#calib-sample .calib-source')).map(e => ({ role: e.dataset.role, roleText: (e.querySelector('.calib-source-role') || {}).textContent || '', href: (e.querySelector('.calib-source-link') || {}).getAttribute('href') || '', target: (e.querySelector('.calib-source-link') || {}).target || '', rel: (e.querySelector('.calib-source-link') || {}).rel || '', label: (e.querySelector('.calib-source-link') || {}).textContent.replace(/\\s+/g, ' ').trim() || '' }));
+      return {
+        heroSubject: hero.dataset.subject, heroPaper: hero.dataset.paper, heroTitle: (hero.querySelector('.calib-hero-title') || {}).textContent || '',
+        start: { text: startEl.textContent.replace(/\\s+/g, ' ').trim(), visible: !!startEl.offsetParent && r.top < 900 && r.bottom > 0 },
+        stats: Array.from(document.querySelectorAll('#calib-sample .calib-stat .calib-stat-val')).map(e => e.textContent),
+        sources,
+        items: document.querySelectorAll('#calib-item-list .calib-item').length,
+        count: document.querySelector('#calib-items-count').textContent,
+        compareRows: Array.from(document.querySelectorAll('#calib-compare .calib-compare-table tbody tr')).map(tr => Array.from(tr.querySelectorAll('th,td')).map(c => c.textContent.replace(/\\s+/g, ' ').trim())),
+        foot: Array.from(document.querySelectorAll('#calib-compare .calib-compare-table tfoot tr > *')).map(c => c.textContent.replace(/\\s+/g, ' ').trim()),
+        subj: Array.from(document.querySelectorAll('.calib-subj-item')).map(li => ({ qid: li.dataset.qid, type: li.dataset.type, meta: (li.querySelector('.calib-subj-meta') || {}).textContent || '' })),
+        notices: document.querySelectorAll('#calib-notices .calib-notice-list li').length,
+        tabsOn: (document.querySelector('.calib-tab.is-on') || {}).dataset.subject || '',
+        diffs: document.querySelectorAll('.calib-diff-list li').length,
+        tabTexts: Array.from(document.querySelectorAll('.calib-tab')).map(a => a.textContent.replace(/\\s+/g, ' ').trim())
+      };
+    })()`);
+    check(gIt.heroSubject === "itsms" && gIt.heroPaper === "cal-itsms" && gIt.heroTitle === "历史校准卷（2024-03）" && gIt.start.text === "开始历史校准卷 · 开始计时" && gIt.start.visible && gIt.tabsOn === "itsms", "IT 校准卷主卡：cal-itsms、历史校准卷（2024-03），首屏可见开始按钮", JSON.stringify(gIt.start));
+    check(gIt.stats.join("|") === "65 条|65 条" && gIt.items === 65 && gIt.count === "显示 65 / 65 条", "IT 样本 65 条全部可用客观，逐题 65 条", gIt.stats.join(" | "));
+    check(gIt.sources.length === 2 && gIt.sources[0].role === "主要来源" && gIt.sources[0].href === "https://zhuanlan.zhihu.com/p/710569703" && gIt.sources[1].role === "交叉参考" && gIt.sources[1].href === "https://zhuanlan.zhihu.com/p/688540048" && gIt.sources.every(s => s.target === "_blank" && s.rel === "noopener noreferrer") && /不重复计/.test(gIt.sources[1].label), "IT 主来源 710569703 + 同月交叉参考 688540048（不重复计），均新窗口 + noopener noreferrer", JSON.stringify(gIt.sources.map(s => [s.role, s.href])));
+    check(gIt.compareRows.length === 6 && gIt.compareRows.map(r => r[4]).join(",") === "8,9,10,6,9,8" && gIt.foot.join("|") === "合计（客观题）|50|50|65|50" && gIt.diffs === 5 && gIt.notices === 7, "IT 对照表 6 行：新卷 8/9/10/6/9/8 合计 50，样本合计 65，声明 7 条", gIt.foot.join(" | "));
+    check(gIt.subj.length === 6 && gIt.subj.filter(s => s.type === "essay").length === 2 && gIt.subj.filter(s => s.type === "case").length === 4 && gIt.subj[0].qid === "ITS-E-006" && gIt.subj[0].meta === "第 3 章 · 10 分" && gIt.subj[5].qid === "ITS-C-019" && gIt.tabTexts[0].indexOf("样本 62 条 · 新卷 62 题") !== -1 && gIt.tabTexts[1].indexOf("样本 65 条 · 新卷 56 题") !== -1, "IT 主观题 2 问答 + 4 案例（ITS-E-006…ITS-C-019），标签标注两科样本 / 新卷题数", JSON.stringify(gIt.subj));
+    await shot(g, "desktop-calibration-itsms");
+
+    await evaluate(g, "window.scrollTo(0, 0); document.querySelector('#cal-start').click()");
+    await waitFor(g, "location.hash === '#/exam/run' && !!document.querySelector('#exam-timer-text') && !!document.querySelector('.exam-top-name') && document.querySelector('#exam-count').textContent.indexOf('已答 0 / 56') !== -1", "开始 IT 校准卷");
+    await sleep(300);
+    const gItRun = await evaluate(g, "({ top: document.querySelector('.exam-top-name').textContent, cells: document.querySelectorAll('.sheet-cell').length, s: (() => { const s = CCAA.services.getActiveSession(); return { kind: s.paperKind, no: s.paperNo, id: s.paperId, title: s.paperTitle, len: s.paper.length }; })() })");
+    check(gItRun.s.kind === "calibration" && gItRun.s.no === null && gItRun.s.id === "cal-itsms" && gItRun.s.title === "历史校准卷（2024-03）" && gItRun.s.len === 56 && gItRun.cells === 56 && gItRun.top.indexOf("历史校准卷（2024-03）") !== -1, "IT 校准卷开考：cal-itsms、56 题 56 格，顶栏显示校准卷名", JSON.stringify(gItRun.s));
+    await shot(g, "desktop-calibration-itsms-run", false);
+    await evaluate(g, "document.querySelector('#exam-submit').click()");
+    await waitFor(g, "!!document.querySelector('#exam-submit-ok')", "IT 校准卷交卷确认");
+    await evaluate(g, "document.querySelector('#exam-submit-ok').click()");
+    await waitFor(g, "location.hash.indexOf('#/exam/result') === 0 && !!document.querySelector('.result-title') && !!document.querySelector('#self-assess')", "IT 校准卷成绩页");
+    await sleep(300);
+    const gItRes = await evaluate(g, "({ title: document.querySelector('.result-title').textContent, meta: document.querySelector('.result-meta').textContent, sa: document.querySelectorAll('.sa-card').length, saIds: Array.from(document.querySelectorAll('.sa-card')).map(c => c.dataset.qid), redo: (document.querySelector('.result-actions a[data-redo]') || {}).getAttribute('href') || '' })");
+    check(gItRes.title.indexOf("历史校准卷（2024-03）") !== -1 && gItRes.meta.indexOf("56 题") !== -1 && gItRes.sa === 6 && gItRes.saIds.join(",") === "ITS-E-006,ITS-E-002,ITS-C-006,ITS-C-010,ITS-C-002,ITS-C-019" && gItRes.redo === "#/calibration?subject=itsms", "IT 校准卷成绩页标注 56 题、6 张自评卡（2 问答 + 4 案例），重做回 IT 校准卷页", JSON.stringify({ title: gItRes.title, sa: gItRes.saIds }));
+    await nav(g, "#/history", "document.querySelectorAll('.history-row').length === 3", "两科校准卷 + 旧版历史");
+    const gHist3 = await evaluate(g, "Array.from(document.querySelectorAll('.history-row .chip-paper')).map(e => e.textContent.trim())");
+    check(gHist3.length === 3 && gHist3.indexOf("历史校准卷（2024-03）") !== -1 && gHist3.indexOf("历史校准卷（2024-08）") !== -1 && gHist3.indexOf("旧版整卷") !== -1, "历史记录同时保留两科校准卷与旧版整卷，互不混淆", JSON.stringify(gHist3));
+    await shot(g, "desktop-history-two-calibrations");
+
+    check(g.errors.length === 0, "历史考点校准卷全程无未捕获异常或控制台错误", g.errors.slice(0, 4).join(" ; "));
+    check(g.badResponses.length === 0, "历史考点校准卷全程无失败请求", g.badResponses.slice(0, 4).join(" ; "));
+    await closePage(g);
+
     /* ═══════════ B. 手机端 ═══════════ */
     group("B. 手机端（390×844，DPR 3）");
     const m = await newPage({ mobile: true });
@@ -1237,6 +1590,7 @@ async function main() {
       ["wrong", "#/wrong", "document.querySelector('#main').children.length > 0"],
       ["weak", "#/weak?subject=qms", "!!document.querySelector('.weak-page') && document.querySelectorAll('.weak-chapter').length >= 1"],
       ["trends", "#/trends?subject=qms&year=2024", "!!document.querySelector('.trends-page') && !!document.querySelector('.trend-summary') && document.querySelector('.trend-summary').dataset.subject === 'qms' && document.querySelector('.trend-summary').dataset.year === '2024' && document.querySelectorAll('.trend-page').length === 1 && document.querySelectorAll('.trend-variant').length === 2"],
+      ["calibration", "#/calibration?subject=general", "!!document.querySelector('.calib-page') && !!document.querySelector('#cal-start') && document.querySelectorAll('#calib-item-list .calib-item').length === 62"],
       ["history", "#/history", "document.querySelector('#main').children.length > 0"],
       ["data", "#/data", "!!document.querySelector('#export-text')"]
     ];
@@ -1252,6 +1606,41 @@ async function main() {
       }
       await shot(m, "mobile-" + r[0]);
     }
+    // 手机端校准卷首屏：精简重复说明，开始按钮靠前且完整可见
+    await nav(m, "#/calibration?subject=general", "!!document.querySelector('#cal-start') && document.querySelectorAll('#calib-item-list .calib-item').length === 62", "手机校准卷首屏");
+    await sleep(150);
+    const mFirst = await evaluate(m, `(() => {
+      const start = document.querySelector('#cal-start');
+      const r = start.getBoundingClientRect();
+      const lead = document.querySelector('.calib-page .page-head .lead');
+      const eyebrow = document.querySelector('.calib-page .page-head .eyebrow');
+      const desc = document.querySelector('.calib-hero-desc');
+      const note = document.querySelector('.calib-start-note');
+      const text = document.querySelector('#main').innerText.replace(/\\s+/g, ' ');
+      return {
+        top: Math.round(r.top), bottom: Math.round(r.bottom), h: Math.round(r.height), w: Math.round(r.width),
+        vh: window.innerHeight,
+        leadShown: !!(lead && lead.offsetParent && lead.getBoundingClientRect().height > 0),
+        eyebrowShown: !!(eyebrow && eyebrow.offsetParent && eyebrow.getBoundingClientRect().height > 0),
+        descShown: !!(desc && desc.offsetParent && desc.getBoundingClientRect().height > 0),
+        note: (note || {}).textContent || '',
+        text
+      };
+    })()`);
+    check(mFirst.leadShown === false && mFirst.descShown === false && mFirst.top <= 420 && mFirst.top >= 0 && mFirst.bottom <= mFirst.vh - 80 && mFirst.h >= 44, "手机首屏隐藏重复说明，开始按钮位于首屏靠前位置", JSON.stringify({ top: mFirst.top, bottom: mFirst.bottom, h: mFirst.h, vh: mFirst.vh, lead: mFirst.leadShown, desc: mFirst.descShown }));
+    check(!/CCAA\.BANK|独立样本线|独立注册卷|独立校准卷|未标注|不推测|卷 ID|生成种子/.test(mFirst.text), "手机校准页不出现 CCAA.BANK / 独立样本线 / 独立注册卷 等面向用户的技术措辞", (mFirst.text.match(/CCAA\.BANK|独立样本线|独立注册卷|独立校准卷|未标注|不推测|卷 ID|生成种子/) || [""])[0]);
+    await shot(m, "mobile-calibration-first-screen");
+
+    // 手机端校准卷：展开算法明细、筛选逐题后仍不横向溢出
+    await nav(m, "#/calibration?subject=general", "!!document.querySelector('#calib-mix-detail') && document.querySelectorAll('#calib-item-list .calib-item').length === 62", "手机校准卷");
+    await evaluate(m, "document.querySelector('#calib-mix-detail summary').click(); document.querySelector('.calib-filter[data-chapter=\"g4\"]').click(); window.scrollTo(0, 0)");
+    await sleep(200);
+    const mCal = await evaluate(m, "({ mixOpen: document.querySelector('#calib-mix-detail').open, mixRows: document.querySelectorAll('#calib-mix-detail .calib-mix-table tbody tr').length, visible: Array.from(document.querySelectorAll('#calib-item-list .calib-item')).filter(e => !e.hidden).length, count: document.querySelector('#calib-items-count').textContent, tableW: Math.round(document.querySelector('.calib-compare-table').getBoundingClientRect().width), mixW: Math.round(document.querySelector('.calib-mix-table').getBoundingClientRect().width) })");
+    const mCalO = await overflowReport(m);
+    check(mCal.mixOpen && mCal.mixRows === 8 && mCal.visible === 14 && mCal.count === "显示 14 / 62 条" && mCalO.scrollWidth <= mCalO.vw + 1 && mCalO.bodyScrollWidth <= mCalO.vw + 1 && mCalO.offenders.length === 0, "手机端校准卷：展开混合明细（8 行）并筛选第 4 章（14 条）后仍不横向溢出", JSON.stringify({ cal: mCal, offenders: mCalO.offenders }));
+    await shot(m, "mobile-calibration-open");
+    await nav(m, "#/", "!!document.querySelector('#hero-cta')", "手机校准卷后回首页");
+
     // 手机端历年考情：筛选计数、溢出与跳转
     await nav(m, "#/trends?subject=isms", "!!document.querySelector('.trends-page') && !!document.querySelector('.trend-summary') && document.querySelector('.trend-summary').dataset.subject === 'isms' && document.querySelectorAll('.trend-theme').length === 6", "手机 trends 信息安全");
     await sleep(150);
@@ -1379,6 +1768,7 @@ async function main() {
       ["weak", "#/weak?subject=qms", "!!document.querySelector('.weak-page') && document.querySelectorAll('.weak-chapter').length >= 1"],
       ["weak-focus", "#/weak?subject=qms&chapter=q1", "document.querySelectorAll('.weak-chapter').length === 1 && !!document.querySelector('.weak-case')"],
       ["trends", "#/trends?subject=qms&year=2024", "!!document.querySelector('.trends-page') && !!document.querySelector('.trend-summary') && document.querySelector('.trend-summary').dataset.year === '2024' && !!document.querySelector('.trend-variant')"],
+      ["calibration", "#/calibration?subject=general", "!!document.querySelector('.calib-page') && !!document.querySelector('#cal-start') && document.querySelectorAll('#calib-item-list .calib-item').length === 62"],
       ["data", "#/data", "!!document.querySelector('#export-text')"]
     ];
     for (const r of narrowRoutes) {
@@ -1386,6 +1776,10 @@ async function main() {
       await sleep(140);
       const o = await overflowReport(n);
       check(o.scrollWidth <= o.vw + 1 && o.bodyScrollWidth <= o.vw + 1 && o.offenders.length === 0, "375 宽 " + r[0] + " 不横向溢出", "vw=" + o.vw + " scrollWidth=" + o.scrollWidth + " " + o.offenders.join(" ; "));
+      if (r[0] === "calibration") {
+        const nStart = await evaluate(n, "(() => { const q = document.querySelector('#cal-start').getBoundingClientRect(); return { top: Math.round(q.top), bottom: Math.round(q.bottom), h: Math.round(q.height), vh: window.innerHeight }; })()");
+        check(nStart.top <= 440 && nStart.top >= 0 && nStart.bottom <= nStart.vh - 80 && nStart.h >= 44, "375 宽校准卷开始按钮位于首屏靠前位置且完整可见", JSON.stringify(nStart));
+      }
       await shot(n, "narrow375-" + r[0]);
     }
     check(n.errors.length === 0, "375 窄屏全程无未捕获异常", n.errors.slice(0, 4).join(" ; "));
@@ -1408,6 +1802,11 @@ async function main() {
     await answerPracticeQuestion(c);
     await waitFor(c, "!!document.querySelector('.feedback')", "禁用存储时作答反馈");
     check(true, "内存模式下练习作答正常");
+    await nav(c, "#/calibration?subject=general", "!!document.querySelector('#cal-start') && document.querySelectorAll('#calib-item-list .calib-item').length === 62", "禁用存储时校准页");
+    check(await evaluate(c, "!!document.querySelector('#cal-start') && !document.querySelector('#cal-start').disabled && document.querySelectorAll('.calib-item').length === 62"), "禁用存储时校准页完整渲染 62 条归类并可开考");
+    await evaluate(c, "document.querySelector('#cal-start').click()");
+    await waitFor(c, "location.hash === '#/exam/run' && !!document.querySelector('#exam-timer-text') && document.querySelector('#exam-count').textContent.indexOf('已答 0 / 62') !== -1", "禁用存储时开始校准卷");
+    check(await evaluate(c, "CCAA.services.getActiveSession().paperKind === 'calibration' && document.querySelectorAll('.sheet-cell').length === 62"), "内存模式下校准卷仍可开考（62 题答题卡）");
     await nav(c, "#/data", "!!document.querySelector('#export-text')", "禁用存储时数据页");
     const cText = await evaluate(c, "document.querySelector('#main').innerText.replace(/\\s+/g, ' ')");
     check(/未启用|不可用|仅.*本次|内存|无法持久/.test(cText), "数据页提示当前无法持久保存", cText.slice(0, 120));
@@ -1432,7 +1831,10 @@ async function main() {
     check(true, "子路径下 hash 路由正常");
     await nav(sp, "#/exam", "document.querySelector('#main').innerText.indexOf('模拟') !== -1", "子路径模考页");
     check((await evaluate(sp, "document.querySelectorAll('.subject-card, .exam-subject, #main .card').length >= 5")), "子路径下模考选科卡片完整");
-    await shot(sp, "subpath-home", false);
+    await nav(sp, "#/calibration?subject=general", "!!document.querySelector('.calib-page') && !!document.querySelector('#cal-start')", "子路径校准页");
+    const spCal = await evaluate(sp, "({ n: document.querySelectorAll('#calib-item-list .calib-item').length, hero: (document.querySelector('.calib-hero-title') || {}).textContent || '', href: (document.querySelector('.calib-source-link') || {}).getAttribute('href') || '', learn: (document.querySelector('#calib-item-list .calib-learn') || {}).getAttribute('href') || '' })");
+    check(spCal.n === 62 && spCal.hero === "历史校准卷（2024-08）" && spCal.href === "https://m.163.com/dy/article/JA77LKQS0518VDS4.html" && spCal.learn === "#/learn/general/g3", "子路径下校准卷页完整渲染（62 条、来源外链、hash 相对路由）", JSON.stringify(spCal));
+    await shot(sp, "subpath-calibration", false);
     check(sp.errors.length === 0, "子路径下无未捕获异常", sp.errors.slice(0, 4).join(" ; "));
     check(sp.badResponses.length === 0, "子路径下无 404 / 失败请求", sp.badResponses.slice(0, 4).join(" ; "));
     await closePage(sp);

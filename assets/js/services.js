@@ -45,9 +45,84 @@
       const hit = ps.filter(function (p) { return p.no === want; })[0];
       return hit || null;
     }
-    /** 记录/会话上的固定卷标注：无 paperNo 的旧数据返回「旧版整卷」 */
+
+    /* ───────────── 历史考点校准卷（单独注册，不计入固定卷） ───────────── */
+
+    /** 校准卷的卷 ID 形如 cal-general / cal-itsms（数据来自 CCAA.CALIBRATION 离线生成文件） */
+    function isCalibrationPaperId(id) { return typeof id === "string" && /^cal-[a-z]+$/.test(id); }
+    function calibrationData() {
+      const c = CCAA.CALIBRATION;
+      return c && c.subjects && typeof c.subjects === "object" ? c : null;
+    }
+    /**
+     * 取某科的历史校准卷（只读注册信息）：校验卷 ID 均存在于原题库且卷内不重复。
+     * 不修改固定卷列表（papersOf 仍只返回每科 5 套固定卷），不影响默认卷号。
+     */
+    function calibrationPaper(subject) {
+      const c = calibrationData();
+      if (!c || !subject || !c.subjects[subject]) return null;
+      const ids = Array.isArray(c.subjectIds) ? c.subjectIds : Object.keys(c.subjects);
+      if (ids.indexOf(subject) === -1) return null;
+      const s = c.subjects[subject];
+      const p = s && s.paper;
+      if (!p || !Array.isArray(p.questions) || !p.questions.length) return null;
+      const known = {};
+      bankQuestions(subject).forEach(function (q) { known[q.id] = true; });
+      const seen = {};
+      for (let i = 0; i < p.questions.length; i++) {
+        const id = p.questions[i];
+        if (!known[id] || seen[id]) return null;
+        seen[id] = true;
+      }
+      return {
+        kind: "calibration",
+        no: null,
+        id: p.id,
+        subject: subject,
+        title: p.title || "历史校准卷",
+        date: s.date || null,
+        dateLabel: s.dateLabel || null,
+        totalQuestions: p.totalQuestions || p.questions.length,
+        score: Number(p.score) || 100,
+        questions: p.questions.slice()
+      };
+    }
+    /** 全部已注册校准卷（可按科目过滤）；与固定卷分开，不进入 papersOf */
+    function calibrationPapersOf(subject) {
+      const c = calibrationData();
+      if (!c) return [];
+      const ids = Array.isArray(c.subjectIds) ? c.subjectIds : Object.keys(c.subjects);
+      const out = [];
+      ids.forEach(function (sid) {
+        if (subject && sid !== subject) return;
+        const p = calibrationPaper(sid);
+        if (p) out.push(p);
+      });
+      return out;
+    }
+    /** 卷记录的类型：calibration 校准卷 / fixed 固定卷 / legacy 旧版整卷（无卷号） */
+    function paperKindOf(item) {
+      if (!item) return "legacy";
+      if (item.kind === "calibration" || item.paperKind === "calibration" || isCalibrationPaperId(item.paperId)) return "calibration";
+      const n = Number(item.paperNo);
+      return n >= 1 ? "fixed" : "legacy";
+    }
+    /** 记录/会话上的卷标注：校准卷用卷标题，固定卷用卷号，无卷号的旧数据返回「旧版整卷」 */
     function paperLabel(item) {
-      const n = item && Number(item.paperNo);
+      if (!item) return "旧版整卷";
+      if (paperKindOf(item) === "calibration") {
+        if (typeof item.paperTitle === "string" && item.paperTitle.trim()) return item.paperTitle.trim();
+        const c = calibrationData();
+        let found = null;
+        if (c && c.subjects) {
+          Object.keys(c.subjects).forEach(function (sid) {
+            const p = c.subjects[sid] && c.subjects[sid].paper;
+            if (!found && p && (p.id === item.paperId || (!item.paperId && item.subject === sid))) found = p.title || "历史校准卷";
+          });
+        }
+        return found || "历史校准卷";
+      }
+      const n = Number(item.paperNo);
       return n >= 1 ? "固定卷 " + n : "旧版整卷";
     }
     function qmap() {
@@ -518,11 +593,27 @@
 
     /* ───────────── 模拟考试 ───────────── */
 
-    /** 旧版记录 / 会话没有卷号字段时统一补 null，读取层始终能拿到 paperNo / paperId / paperTitle */
+    /** 旧版记录 / 会话没有卷号字段时统一补齐；校准卷保持 paperNo=null 并保留 paperId / paperTitle / paperKind */
     function withPaperFields(obj) {
       if (!obj || typeof obj !== "object") return obj;
-      if (obj.paperNo !== undefined && obj.paperNo !== null) return obj;
+      const kind = paperKindOf(obj);
+      if (kind === "calibration") {
+        const calId = isCalibrationPaperId(obj.paperId) ? obj.paperId : null;
+        const calTitle = typeof obj.paperTitle === "string" && obj.paperTitle ? obj.paperTitle : null;
+        if (obj.paperNo === null && obj.paperKind === "calibration" && obj.paperId === calId && obj.paperTitle === calTitle) return obj;
+        return Object.assign({}, obj, {
+          paperKind: "calibration",
+          paperNo: null,
+          paperId: calId,
+          paperTitle: calTitle
+        });
+      }
+      if (obj.paperNo !== undefined && obj.paperNo !== null) {
+        if (obj.paperKind === "fixed") return obj;
+        return Object.assign({}, obj, { paperKind: "fixed" });
+      }
       return Object.assign({}, obj, {
+        paperKind: "legacy",
         paperNo: null,
         paperId: typeof obj.paperId === "string" && obj.paperId ? obj.paperId : null,
         paperTitle: typeof obj.paperTitle === "string" && obj.paperTitle ? obj.paperTitle : null
@@ -556,13 +647,24 @@
       let id = E.makeId("ex", session.startedAt, randFn);
       let guard = 0;
       while (exams.some(function (r) { return r.id === id; }) && guard++ < 10) id = E.makeId("ex", submittedAt + guard, randFn);
-      const paperNo = Number(session.paperNo) >= 1 ? Number(session.paperNo) : null;
+      const kind = paperKindOf(session);
+      const paperNo = kind === "fixed" && Number(session.paperNo) >= 1 ? Number(session.paperNo) : null;
+      let paperId = null, paperTitle = null;
+      if (kind === "calibration") {
+        const cp = calibrationPaper(session.subject);
+        paperId = isCalibrationPaperId(session.paperId) ? session.paperId : (cp ? cp.id : null);
+        paperTitle = typeof session.paperTitle === "string" && session.paperTitle ? session.paperTitle : (cp ? cp.title : "历史校准卷");
+      } else if (paperNo) {
+        paperId = session.paperId || (session.subject + "-p" + paperNo);
+        paperTitle = session.paperTitle || ("固定卷 " + paperNo);
+      }
       const record = {
         id: id,
         subject: session.subject,
+        paperKind: kind,
         paperNo: paperNo,
-        paperId: paperNo ? (session.paperId || (session.subject + "-p" + paperNo)) : null,
-        paperTitle: paperNo ? (session.paperTitle || ("固定卷 " + paperNo)) : null,
+        paperId: paperId,
+        paperTitle: paperTitle,
         paper: session.paper.slice(),
         answers: Object.assign({}, session.answers || {}),
         marks: Object.assign({}, session.marks || {}),
@@ -602,28 +704,23 @@
     }
     function getActiveSession(at) { return syncExam(at).session; }
 
-    /**
-     * 开始考试；若已有未超时的考试则续考（resumed=true，保留原卷号）。
-     * paperNo 省略时默认第 1 套固定卷；记录与会话都会带上 paperNo / paperId / paperTitle。
-     */
-    function startExam(subject, at, paperNo) {
-      const now = t(at);
-      if (!bank(subject)) return { ok: false, error: "科目不存在或题库尚未加载" };
-      const ps = papersOf(subject);
-      if (!ps.length) return { ok: false, error: "该科目还没有可用的整卷" };
+    function isCalibrationSelector(paperNo) {
+      return paperNo === "cal" || paperNo === "calibration" || isCalibrationPaperId(paperNo);
+    }
+    /** 同一时间只保留一场进行中的考试：未超时则续考，已超时先自动交卷 */
+    function resumeOrExpire(now) {
       const existing = getSession();
-      if (existing) {
-        if (!E.isExpired(existing.endAt, now)) return { ok: true, resumed: true, session: existing };
-        finalizeSession(existing, now, true);
-      }
-      const wantNo = paperNo === undefined || paperNo === null || paperNo === "" ? 1 : Number(paperNo);
-      if (!isFinite(wantNo) || Math.floor(wantNo) !== wantNo) return { ok: false, error: "固定卷编号无效" };
-      const p = ps.filter(function (x) { return x.no === wantNo; })[0];
-      if (!p || !p.questions.length) return { ok: false, error: "没有找到固定卷 " + wantNo + "（可选 1–" + ps.length + "）" };
+      if (!existing) return null;
+      if (!E.isExpired(existing.endAt, now)) return { ok: true, resumed: true, session: existing };
+      finalizeSession(existing, now, true);
+      return null;
+    }
+    function buildSession(subject, now, p, kind) {
       const session = {
         id: E.makeId("ses", now, randFn),
         subject: subject,
-        paperNo: p.no,
+        paperKind: kind,
+        paperNo: kind === "calibration" ? null : p.no,
         paperId: p.id,
         paperTitle: p.title,
         paper: p.questions.slice(),
@@ -635,8 +732,39 @@
         endAt: now + config.examMinutes * 60000
       };
       saveSession(session);
-      return { ok: true, resumed: false, session: session };
+      return session;
     }
+
+    /**
+     * 开始考试；若已有未超时的考试则续考（resumed=true，保留原卷号 / 原校准卷）。
+     * paperNo 省略时默认第 1 套固定卷；传 "cal"（或 "cal-general" 等校准卷 ID）则开始该科历史校准卷。
+     * 记录与会话都会带上 paperKind / paperNo / paperId / paperTitle；校准卷 paperNo 恒为 null。
+     */
+    function startExam(subject, at, paperNo) {
+      const now = t(at);
+      if (!bank(subject)) return { ok: false, error: "科目不存在或题库尚未加载" };
+      if (isCalibrationSelector(paperNo)) {
+        const cp = calibrationPaper(subject);
+        if (!cp) return { ok: false, error: "该科目没有可用的历史校准卷" };
+        if (typeof paperNo === "string" && paperNo !== "cal" && paperNo !== "calibration" && paperNo !== cp.id) {
+          return { ok: false, error: "该科目没有找到这份历史校准卷" };
+        }
+        const resumedCal = resumeOrExpire(now);
+        if (resumedCal) return resumedCal;
+        return { ok: true, resumed: false, session: buildSession(subject, now, cp, "calibration") };
+      }
+      const ps = papersOf(subject);
+      if (!ps.length) return { ok: false, error: "该科目还没有可用的整卷" };
+      const resumedFixed = resumeOrExpire(now);
+      if (resumedFixed) return resumedFixed;
+      const wantNo = paperNo === undefined || paperNo === null || paperNo === "" ? 1 : Number(paperNo);
+      if (!isFinite(wantNo) || Math.floor(wantNo) !== wantNo) return { ok: false, error: "固定卷编号无效" };
+      const p = ps.filter(function (x) { return x.no === wantNo; })[0];
+      if (!p || !p.questions.length) return { ok: false, error: "没有找到固定卷 " + wantNo + "（可选 1–" + ps.length + "）" };
+      return { ok: true, resumed: false, session: buildSession(subject, now, p, "fixed") };
+    }
+    /** 开始（或续考）某科的历史校准卷；沿用固定卷的计时、续考、交卷、自评与记录流程 */
+    function startCalibrationExam(subject, at) { return startExam(subject, at, "cal"); }
 
     function saveExamAnswer(qid, value, at) {
       const now = t(at);
@@ -867,10 +995,15 @@
       syncExam: syncExam,
       getActiveSession: getActiveSession,
       startExam: startExam,
+      startCalibrationExam: startCalibrationExam,
       paperOf: paperOf,
       papersOf: papersOf,
       paperInfo: paperInfo,
       paperLabel: paperLabel,
+      paperKindOf: paperKindOf,
+      isCalibrationPaperId: isCalibrationPaperId,
+      calibrationPaper: calibrationPaper,
+      calibrationPapersOf: calibrationPapersOf,
       chapterAnalysis: chapterAnalysis,
       saveExamAnswer: saveExamAnswer,
       saveExamNote: saveExamNote,

@@ -259,6 +259,17 @@
     return el;
   }
 
+  /* ───────────── 历史考点校准卷入口（只读 CCAA.CALIBRATION，独立于本页样本） ───────────── */
+
+  const CAL_SUBJECT_IDS = ["general", "itsms"];
+
+  function trendsCalibration(subjectId) {
+    const C = CCAA.CALIBRATION;
+    if (!C || !C.subjects || !C.subjects[subjectId]) return null;
+    const cs = C.subjects[subjectId];
+    return cs && cs.paper ? cs : null;
+  }
+
   /* ───────────── 页面 ───────────── */
 
   CCAA.views.trends = function (ctx) {
@@ -297,7 +308,7 @@
       actions: [
         ui.linkBtn("#/practice", "去专项练习", "btn-ghost", "target"),
         ui.linkBtn("#/weak", "看薄弱分析", "btn-ghost", "search")
-      ]
+      ].concat(CAL_SUBJECT_IDS.indexOf(sid) !== -1 ? [ui.linkBtn("#/calibration?subject=" + sid, "历史考点校准卷", "btn-ghost", "layers")] : [])
     }));
 
     // 三类信息图例：来源 / 原创 / 不预测
@@ -338,6 +349,29 @@
     });
     filters.appendChild(yearRow);
     frag.appendChild(filters);
+
+    // 历史考点校准卷入口（历史样本单独统计：只列出通用基础 / IT 服务两科，不参与本页任何 160 条统计）
+    if (CAL_SUBJECT_IDS.length) {
+      frag.appendChild(h("section", { class: "card card-pad calib-cross", id: "trend-calibration", "aria-label": "历史考点校准卷入口" },
+        h("div", { class: "calib-cross-main" },
+          h("p", { class: "eyebrow", text: "另一组历史样本 · 不与本页 160 条叠加" }),
+          h("h2", { class: "section-title", text: "历史考点校准卷" }),
+          h("p", { class: "muted-text", text: "通用基础（2024-08 样本）与 IT 服务（2024-03 样本）各设一套历史考点校准卷：逐题公开人工归类的考点与依据，按「历史样本 50% + 原五套客观题平均 50%」校准各章题量，复用本站原题库题号组卷、可完整考试。历史样本单独统计，不与本页历年考情分析合并或相加。" })
+        ),
+        h("div", { class: "calib-cross-links" }, CAL_SUBJECT_IDS.map(function (cid) {
+          const cs = trendsCalibration(cid);
+          if (!cs) return null;
+          return h("a", { class: "calib-cross-link" + (cid === sid ? " is-on" : ""), href: "#/calibration?subject=" + cid, dataset: { subject: cid } },
+            h("span", { class: "calib-cross-dot", style: { background: subjectMeta(cid).accent || "#4755df" } }),
+            h("span", { class: "calib-cross-text" },
+              h("strong", { text: subjectMeta(cid).short + " · " + (cs.paper ? cs.paper.title : "历史校准卷") }),
+              h("em", { text: "样本 " + (cs.sample ? cs.sample.total : 0) + " 条 · 可用客观 " + (cs.sample ? cs.sample.usableObjective : 0) + " 条 · 新卷 " + (cs.paper ? cs.paper.totalQuestions : 0) + " 题" })
+            ),
+            icon("arrow-right", 15)
+          );
+        }))
+      ));
+    }
 
     // 统计总览
     const yearLabel = year === "all" ? "全部年份" : year + " 年";

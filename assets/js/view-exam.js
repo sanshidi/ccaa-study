@@ -127,6 +127,33 @@
         });
         card.appendChild(picks);
       }
+      // 独立历史考点校准卷（仅通用基础 / IT 服务）：不计入 5 套固定卷，单独注册与标注
+      const calPaper = svc.calibrationPaper ? svc.calibrationPaper(s.id) : null;
+      if (calPaper) {
+        const calRecs = records.filter(function (r) { return svc.paperKindOf(r) === "calibration"; });
+        const calActive = active && active.subject === s.id && svc.paperKindOf(active) === "calibration";
+        const calBest = bestScore(calRecs);
+        const calState = calActive ? "进行中" : (calBest !== null ? "历史最好 " + calBest + " 分" : (calRecs.length ? "已考 " + calRecs.length + " 次 · 待自评" : "未考"));
+        const calActs = h("div", { class: "calib-entry-acts" });
+        if (calActive) {
+          calActs.appendChild(h("a", { class: "btn btn-primary btn-sm", href: "#/exam/run" }, icon("play", 15), h("span", { text: "继续历史校准卷" })));
+        } else if (!active) {
+          calActs.appendChild(h("button", { type: "button", class: "btn btn-primary btn-sm calib-entry-start", dataset: { calStart: s.id }, onclick: function () {
+            const r = svc.startExam(s.id, undefined, "cal");
+            if (r.ok) CCAA.app.go("/exam/run");
+            else ui.toast(r.error || "暂时无法开始历史校准卷", "error");
+          } }, icon("play", 15), h("span", { text: calRecs.length ? "再做历史校准卷" : "开始历史校准卷" })));
+        }
+        calActs.appendChild(h("a", { class: "btn " + (calActive || active ? "btn-ghost" : "btn-soft") + " btn-sm calib-entry-link", href: "#/calibration?subject=" + s.id }, icon("doc", 15), h("span", { text: active && !calActive ? "查看历史校准卷" : "考点校准说明" })));
+        card.appendChild(h("div", { class: "calib-entry" + (calActive ? " is-active" : ""), dataset: { subject: s.id } },
+          h("div", { class: "calib-entry-main" },
+            h("span", { class: "calib-entry-tag" }, icon("layers", 14), h("span", { text: "历史考点校准卷 · 不计入 25 套固定卷" })),
+            h("strong", { class: "calib-entry-title", text: calPaper.title }),
+            h("span", { class: "calib-entry-meta", text: calPaper.questions.length + " 题 · " + calPaper.dateLabel + " 历史样本 · 复用原题库、可能与固定卷重合 · " + calState })
+          ),
+          calActs
+        ));
+      }
       const actions = h("div", { class: "exam-subject-actions" });
       if (active && active.subject === s.id) {
         actions.appendChild(h("a", { class: "btn btn-primary", href: "#/exam/run" }, icon("play", 17), h("span", { text: "继续" + svc.paperLabel(active) })));
@@ -143,6 +170,7 @@
       h("h2", { class: "section-title", text: "模拟规则与计分约定" }),
       h("ul", { class: "rule-list" },
         h("li", {}, icon("check", 15), h("span", { text: "每科 5 套固定原创卷（共 25 套），题型与分值按大纲设置，同一科目的 5 套卷之间题目不重复；单选、多选、判断为客观题，问答、案例、综合应用为主观题。" })),
+        h("li", {}, icon("check", 15), h("span", { text: "通用基础与 IT 服务另设一套「历史考点校准卷」（各 1 套）：复用本站原题库题号、按历史样本校准章节比例，可能与固定卷重合；不计入 25 套固定卷，记录单独标注为「历史校准卷（年月）」，不占用固定卷号。" })),
         h("li", {}, icon("check", 15), h("span", { text: "开始前选定卷号（固定卷 1–5）；卷号会随进行中的考试、续考、成绩、历史记录和备份一起保存，旧版记录标为「旧版整卷」仍可复盘。" })),
         h("li", {}, icon("check", 15), h("span", { text: "客观题交卷即自动评分；多选题在练习与模拟中统一按「全对才得分」计分，不给部分分。" })),
         h("li", {}, icon("check", 15), h("span", { text: "主观题在交卷后对照参考要点逐项勾选自评；所有主观题都完成自评后才判定是否合格，未自评不判合格。" })),
@@ -740,8 +768,11 @@
       wrap.appendChild(breakdown);
 
       // 操作
+      const isCalRecord = svc.paperKindOf(record) === "calibration";
+      const redoHref = isCalRecord ? "#/calibration?subject=" + record.subject : "#/exam/intro?subject=" + record.subject + (record.paperNo ? "&paper=" + record.paperNo : "");
+      const redoText = isCalRecord ? "回校准卷页 · 再做一次历史校准卷" : (record.paperNo ? "再做一次固定卷 " + record.paperNo : "再做一次本科整卷（固定卷 1）");
       const acts = h("div", { class: "result-actions" },
-        h("a", { class: "btn btn-primary", href: "#/exam/intro?subject=" + record.subject + (record.paperNo ? "&paper=" + record.paperNo : "") }, icon("refresh", 17), h("span", { text: record.paperNo ? "再做一次固定卷 " + record.paperNo : "再做一次本科整卷（固定卷 1）" })),
+        h("a", { class: "btn btn-primary", href: redoHref, dataset: { redo: isCalRecord ? "calibration" : "fixed" } }, icon("refresh", 17), h("span", { text: redoText })),
         h("a", { class: "btn btn-ghost", href: "#/history" }, icon("list", 16), h("span", { text: "全部考试记录" })),
         h("a", { class: "btn btn-ghost", href: "#/exam" }, h("span", { text: "返回模拟考试" }))
       );
@@ -1032,7 +1063,7 @@
       ui.pageHead({
         eyebrow: "考试记录",
         title: "每一次整卷，都留下复盘依据",
-        desc: "这里保存你在本机做过的每一场模拟考试：固定卷号、得分、结论、用时与逐题复盘入口（旧版记录标为「旧版整卷」）。数据只存在这台设备的浏览器中。",
+        desc: "这里保存你在本机做过的每一场模拟考试：固定卷号、历史校准卷标注、得分、结论、用时与逐题复盘入口（旧版记录标为「旧版整卷」，历史校准卷单独标注、不占用固定卷号）。数据只存在这台设备的浏览器中。",
         actions: [ui.linkBtn("#/data", "数据备份与恢复", "btn-ghost", "shield")]
       })
     );

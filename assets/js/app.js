@@ -61,12 +61,18 @@
     return dayStartHref(week, week.days[idx]);
   }
 
+  /** 历史考点校准卷页面（历史样本单独统计，仅通用基础 / IT 服务两科有校准卷） */
+  function calibrationHref(subject) {
+    return "#/calibration" + (subject ? "?subject=" + encodeURIComponent(subject) : "");
+  }
+
   CCAA.links = {
     learnHref: learnHref,
     practiceHref: practiceHref,
     dayPracticeHref: dayPracticeHref,
     dayStartHref: dayStartHref,
-    weekItemHref: weekItemHref
+    weekItemHref: weekItemHref,
+    calibrationHref: calibrationHref
   };
 
   /* ───────────── 路由解析 ───────────── */
@@ -107,6 +113,7 @@
       case "wrong": return { view: "wrong", nav: "wrong", title: "错题本" };
       case "weak": return { view: "weak", nav: "", title: "薄弱分析" };
       case "trends": return { view: "trends", nav: "", title: "历年考情分析" };
+      case "calibration": return { view: "calibration", nav: "", title: "历史考点校准卷" };
       case "history": return { view: "history", nav: "exam", title: "考试记录" };
       case "data": return { view: "data", nav: "", title: "数据备份与恢复" };
       default: return { view: "notFound", nav: "", title: "页面不存在" };
