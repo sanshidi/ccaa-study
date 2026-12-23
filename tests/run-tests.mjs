@@ -2478,7 +2478,7 @@ function trendAgg(sid, year) {
 s17.test("证据范围与结构：五科 16 页 × 10 题，每题只存主题与预览序号，不含第三方原文", function () {
   const T = CCAA.TRENDS;
   assert.ok(T && T.subjects && T.catalog, "CCAA.TRENDS 应已加载");
-  assert.equal(T.updated, "2026-12-21");
+  assert.equal(T.updated, "2026-12-23");
   assert.equal(T.previewPerPage, 10);
   assert.equal(T.examUrlBase, "https://www.ccaaiso.cn/exam/");
   let pagesTotal = 0, seqTotal = 0, themeTotal = 0;
@@ -2654,6 +2654,40 @@ s17.test("大纲提醒：编号、版次、发布 / 实施日期与旧题注意�
   ["第三方", "未核实", "前 10 题", "预览", "不等于官方考频", "不做押题", "不参与统计", "不是第三方原题", "不保存第三方题干"].forEach(function (w) {
     assert.ok(notices.indexOf(w) !== -1, "声明应包含：" + w);
   });
+});
+
+s17.test("现行考试题型与分值：五科官方大纲 2.4 条逐科核对、合计 100 分并附官方 PDF 原文", function () {
+  const T = CCAA.TRENDS;
+  const spec = T.outlineSpecs;
+  assert.ok(spec && SUBJECT_IDS.every(function (sid) { return spec[sid]; }), "五科均有官方题型分值数据");
+  const expected = {
+    general: [["单项选择题", 30, 1, 30], ["多项选择题", 20, 2, 40], ["判断题", 10, 1, 10], ["问答题", 2, 10, 20]],
+    mgmt: [["单项选择题", 30, 1, 30], ["多项选择题", 15, 2, 30], ["问答题", 2, 10, 20], ["综合应用题", 1, 20, 20]],
+    qms: [["单项选择题", 30, 1, 30], ["多项选择题", 10, 2, 20], ["判断题", 10, 1, 10], ["问答题", 2, 10, 20], ["案例题", 4, 5, 20]],
+    itsms: [["单项选择题", 30, 1, 30], ["多项选择题", 10, 2, 20], ["判断题", 10, 1, 10], ["问答题", 2, 10, 20], ["案例题", 4, 5, 20]],
+    isms: [["单项选择题", 30, 1, 30], ["多项选择题", 10, 2, 20], ["判断题", 10, 1, 10], ["问答题", 2, 10, 20], ["案例题", 4, 5, 20]]
+  };
+  SUBJECT_IDS.forEach(function (sid) {
+    const s = spec[sid];
+    assert.ok(/^https:\/\/www\.ccaa\.org\.cn\/sa-admin-api\/upload\/.*\.pdf$/.test(s.pdf), sid + " 附协会官方大纲 PDF 直链");
+    assert.ok(typeof s.tip === "string" && s.tip.length >= 20, sid + " 有本科题型结构提示");
+    assert.equal(s.rows.length, expected[sid].length, sid + " 题型行数与官方大纲一致");
+    let score = 0;
+    s.rows.forEach(function (r, i) {
+      const e = expected[sid][i];
+      assert.deepEqual(clone([r.type, r.count, r.each, r.total]), clone(e), sid + " 第 " + (i + 1) + " 行题型 / 题量 / 单题分值 / 小计分值");
+      assert.equal(r.count * r.each, r.total, sid + " " + r.type + " 单题分值 × 题量 = 小计分值");
+      score += r.total;
+    });
+    assert.equal(score, 100, sid + " 合计满分为 100 分");
+  });
+  assert.ok(expected.mgmt.every(function (r) { return r[0] !== "判断题"; }), "管理体系认证基础不设判断题");
+  const view = readText("assets/js/view-trends.js");
+  ["trend-exam-spec", "T.outlineSpecs", "trend-spec-table", "现行考试题型与分值", "target: \"_blank\"", "rel: \"noopener noreferrer\""].forEach(function (w) {
+    assert.ok(view.indexOf(w) !== -1, "视图渲染现行题型分值表：" + w);
+  });
+  assert.ok(readText("assets/css/style.css").indexOf(".trend-spec-table") !== -1, "样式表含 .trend-spec-table 纸墨表格样式");
+  assert.ok(readText("data/trends.js").length < 60000, "数据体量仍在限额内");
 });
 
 s17.test("原创变式：每科至少 2 道，字段完整、对应重复考点、有解析，且与题库不同、不改原库", function () {

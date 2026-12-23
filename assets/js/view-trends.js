@@ -3,7 +3,7 @@
  * 数据全部来自 data/trends.js：只保存人工归类的考点主题与预览序号，不包含第三方题干、选项、答案或 HTML。
  * 本页只做三件事：
  *   1) 按科目 / 年份筛选，统计公开预览样本里重复出现的考点、覆盖资料页数与样本条目数，并附来源页链接与题序；
- *   2) 把重复考点接回本站讲义与相关章节原创练习（mode=ids），并给出大纲编号、实施日与旧题注意事项；
+ *   2) 按协会现行大纲 2.4 条展示本科题型、题量与分值，并把重复考点接回本站讲义与相关章节原创练习（mode=ids），并给出大纲编号、实施日与旧题注意事项；
  *   3) 提供每科 2 道本站原创变式随堂卡（可交互作答、含解析），不改题库、固定卷与存储。
  * 口径：第三方预览页自称的「真题」未经核实，样本是每个资料页前 10 题的片段；统计不等于官方考频，不用于预测，不做押题。
  * 所有动态文本仅通过 textContent 写入，无 HTML 注入；随堂卡作答状态只在本页内存中，不写 store。
@@ -457,6 +457,53 @@
       pageList.appendChild(h("p", { class: "muted-text", text: "当前筛选下没有资料页。" }));
     }
     frag.appendChild(pageList);
+
+    // 现行考试题型与分值（官方大纲 2.4 条，按当前科目切换）
+    const spec = (T.outlineSpecs || {})[sid];
+    if (spec && Array.isArray(spec.rows)) {
+      const oNo = (subject.outline && subject.outline.no) || "";
+      const totalCount = spec.rows.reduce(function (n, r) { return n + r.count; }, 0);
+      const totalScore = spec.rows.reduce(function (n, r) { return n + r.total; }, 0);
+      const specTable = h("table", { class: "trend-spec-table", "aria-label": subjectMeta(sid).name + "现行考试题型与分值" },
+        h("thead", null,
+          h("tr", null,
+            h("th", { scope: "col", text: "题型" }),
+            h("th", { scope: "col", text: "数量" }),
+            h("th", { scope: "col", text: "单题分值" }),
+            h("th", { scope: "col", text: "小计分值" })
+          )
+        ),
+        h("tbody", null, spec.rows.map(function (r) {
+          return h("tr", { dataset: { type: r.type } },
+            h("th", { scope: "row", text: r.type }),
+            h("td", { text: r.count + " 题" }),
+            h("td", { text: r.each + " 分" }),
+            h("td", { text: r.total + " 分" })
+          );
+        })),
+        h("tfoot", null,
+          h("tr", null,
+            h("th", { scope: "row", text: "合计" }),
+            h("td", { text: totalCount + " 题" }),
+            h("td", { text: "—" }),
+            h("td", { text: totalScore + " 分" })
+          )
+        )
+      );
+      frag.appendChild(h("section", { class: "card card-pad trend-exam-spec", id: "trend-exam-spec", "aria-labelledby": "trend-exam-spec-title", dataset: { subject: sid } },
+        h("div", { class: "trend-section-head trend-outline-head" },
+          h("h2", { class: "section-title", id: "trend-exam-spec-title", text: "现行考试题型与分值" }),
+          h("span", { class: "muted-text", text: "协会现行大纲 2.4 条 · 闭卷 2 小时 · 满分 100 分 · 70 分（含）合格" })
+        ),
+        h("div", { class: "trend-spec-wrap" }, specTable),
+        h("p", { class: "muted-text trend-spec-tip", text: spec.tip || "" }),
+        h("p", { class: "muted-text trend-outline-src" },
+          h("span", { text: "本科官方大纲原文：" }),
+          h("a", { class: "trend-outline-link trend-spec-link", href: spec.pdf, target: "_blank", rel: "noopener noreferrer", title: "打开中国认证认可协会发布的本科现行考试大纲 PDF（新窗口）" }, icon("doc", 12), h("span", { text: oNo + " · 大纲 PDF" })),
+          h("span", { text: "（题型、分值与考试规则以协会当期发布为准）" })
+        )
+      ));
+    }
 
     // 大纲与旧题提醒
     const o = subject.outline || {};

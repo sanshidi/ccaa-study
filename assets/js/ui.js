@@ -110,11 +110,11 @@
     const s = size || 32;
     const markup =
       '<svg viewBox="0 0 48 48" width="' + s + '" height="' + s + '" aria-hidden="true" focusable="false">' +
-      '<rect width="48" height="48" rx="12" fill="#4b57e0"/>' +
-      '<rect x="1" y="1" width="46" height="46" rx="11" fill="none" stroke="#ffffff" stroke-opacity=".20"/>' +
-      '<path d="M11 15 22.5 12v22L11 37Z" fill="#ffffff"/>' +
-      '<path d="M37 15 25.5 12v22L37 37Z" fill="#c9cdff"/>' +
-      '<path d="M26.5 13.5h7.5v8.6l-3.75-2.7-3.75 2.7Z" fill="#ffb35c"/>' +
+      '<rect width="48" height="48" rx="12" fill="#2f5d4e"/>' +
+      '<rect x="1" y="1" width="46" height="46" rx="11" fill="none" stroke="#fffdf7" stroke-opacity=".20"/>' +
+      '<path d="M11 15 22.5 12v22L11 37Z" fill="#fffdf7"/>' +
+      '<path d="M37 15 25.5 12v22L37 37Z" fill="#d6e3dc"/>' +
+      '<path d="M26.5 13.5h7.5v8.6l-3.75-2.7-3.75 2.7Z" fill="#c8793f"/>' +
       "</svg>";
     return svgFromString(markup);
   }
@@ -122,32 +122,32 @@
   /* ───────────── 五科定制双色线图标（40×40 手绘线条） ───────────── */
 
   const SUBJECT_ICONS = {
-    general: { a: "#4755df", b: "#98a1ff", body:
-      '<circle cx="20" cy="15.5" r="8.2" stroke="' + "#4755df" + '" stroke-width="2"/>' +
-      '<path d="M16.2 15.6l2.7 2.7 4.9-5.4" stroke="' + "#4755df" + '" stroke-width="2"/>' +
-      '<path d="M14.8 22.8 13.2 35l6.8-4 6.8 4-1.6-12.2" stroke="' + "#98a1ff" + '" stroke-width="2"/>' +
-      '<path d="M31.5 6.5v4.4M29.3 8.7h4.4" stroke="' + "#98a1ff" + '" stroke-width="2"/>' },
-    itsms: { a: "#0c8f7d", b: "#6fd6c3", body:
-      '<rect x="6" y="7" width="28" height="10" rx="3" stroke="' + "#0c8f7d" + '" stroke-width="2"/>' +
-      '<circle cx="12" cy="12" r="1.5" fill="' + "#0c8f7d" + '"/><path d="M17.5 12h10" stroke="' + "#0c8f7d" + '" stroke-width="2"/>' +
-      '<rect x="6" y="23" width="28" height="10" rx="3" stroke="' + "#6fd6c3" + '" stroke-width="2"/>' +
-      '<circle cx="12" cy="28" r="1.5" fill="' + "#6fd6c3" + '"/><path d="M17.5 28h10" stroke="' + "#6fd6c3" + '" stroke-width="2"/>' +
-      '<path d="M20 17v6" stroke="' + "#0c8f7d" + '" stroke-width="2" stroke-dasharray="2 3"/>' },
-    qms: { a: "#d9821b", b: "#f4bd77", body:
-      '<circle cx="20" cy="20" r="7.4" stroke="' + "#d9821b" + '" stroke-width="2"/>' +
-      '<path d="M16.4 20.3l2.6 2.6 4.7-5.2" stroke="' + "#d9821b" + '" stroke-width="2"/>' +
-      '<path d="M20 3v4.2M20 32.8V37M3 20h4.2M32.8 20H37M8 8l3 3M29 29l3 3M32 8l-3 3M11 29l-3 3" stroke="' + "#f4bd77" + '" stroke-width="2.2"/>' },
-    mgmt: { a: "#7c5cd6", b: "#b8a4f0", body:
-      '<rect x="13" y="5" width="14" height="8" rx="2.5" stroke="' + "#7c5cd6" + '" stroke-width="2"/>' +
-      '<path d="M20 13v6M9 27v-8h22v8M20 19v8" stroke="' + "#7c5cd6" + '" stroke-width="2"/>' +
-      '<rect x="4" y="27" width="10" height="8" rx="2.5" stroke="' + "#b8a4f0" + '" stroke-width="2"/>' +
-      '<rect x="15" y="27" width="10" height="8" rx="2.5" stroke="' + "#b8a4f0" + '" stroke-width="2"/>' +
-      '<rect x="26" y="27" width="10" height="8" rx="2.5" stroke="' + "#b8a4f0" + '" stroke-width="2"/>' },
-    isms: { a: "#2b7fd4", b: "#84c0f4", body:
-      '<path d="M20 4.5 33 9.2v9.4c0 8-5.4 13.4-13 16-7.6-2.6-13-8-13-16V9.2L20 4.5Z" stroke="' + "#2b7fd4" + '" stroke-width="2"/>' +
-      '<rect x="14.6" y="19.4" width="10.8" height="8.4" rx="2.2" stroke="' + "#84c0f4" + '" stroke-width="2"/>' +
-      '<path d="M17.2 19.4v-3a2.8 2.8 0 0 1 5.6 0v3" stroke="' + "#84c0f4" + '" stroke-width="2"/>' +
-      '<circle cx="20" cy="23.4" r="1.4" fill="' + "#2b7fd4" + '"/>' }
+    general: { a: "#2f5d4e", b: "#a9cbbc", body:
+      '<circle cx="20" cy="15.5" r="8.2" stroke="' + "#2f5d4e" + '" stroke-width="2"/>' +
+      '<path d="M16.2 15.6l2.7 2.7 4.9-5.4" stroke="' + "#2f5d4e" + '" stroke-width="2"/>' +
+      '<path d="M14.8 22.8 13.2 35l6.8-4 6.8 4-1.6-12.2" stroke="' + "#a9cbbc" + '" stroke-width="2"/>' +
+      '<path d="M31.5 6.5v4.4M29.3 8.7h4.4" stroke="' + "#a9cbbc" + '" stroke-width="2"/>' },
+    itsms: { a: "#2e6652", b: "#a9cbbc", body:
+      '<rect x="6" y="7" width="28" height="10" rx="3" stroke="' + "#2e6652" + '" stroke-width="2"/>' +
+      '<circle cx="12" cy="12" r="1.5" fill="' + "#2e6652" + '"/><path d="M17.5 12h10" stroke="' + "#2e6652" + '" stroke-width="2"/>' +
+      '<rect x="6" y="23" width="28" height="10" rx="3" stroke="' + "#a9cbbc" + '" stroke-width="2"/>' +
+      '<circle cx="12" cy="28" r="1.5" fill="' + "#a9cbbc" + '"/><path d="M17.5 28h10" stroke="' + "#a9cbbc" + '" stroke-width="2"/>' +
+      '<path d="M20 17v6" stroke="' + "#2e6652" + '" stroke-width="2" stroke-dasharray="2 3"/>' },
+    qms: { a: "#b56a1f", b: "#e3c08a", body:
+      '<circle cx="20" cy="20" r="7.4" stroke="' + "#b56a1f" + '" stroke-width="2"/>' +
+      '<path d="M16.4 20.3l2.6 2.6 4.7-5.2" stroke="' + "#b56a1f" + '" stroke-width="2"/>' +
+      '<path d="M20 3v4.2M20 32.8V37M3 20h4.2M32.8 20H37M8 8l3 3M29 29l3 3M32 8l-3 3M11 29l-3 3" stroke="' + "#e3c08a" + '" stroke-width="2.2"/>' },
+    mgmt: { a: "#655268", b: "#d8cddb", body:
+      '<rect x="13" y="5" width="14" height="8" rx="2.5" stroke="' + "#655268" + '" stroke-width="2"/>' +
+      '<path d="M20 13v6M9 27v-8h22v8M20 19v8" stroke="' + "#655268" + '" stroke-width="2"/>' +
+      '<rect x="4" y="27" width="10" height="8" rx="2.5" stroke="' + "#d8cddb" + '" stroke-width="2"/>' +
+      '<rect x="15" y="27" width="10" height="8" rx="2.5" stroke="' + "#d8cddb" + '" stroke-width="2"/>' +
+      '<rect x="26" y="27" width="10" height="8" rx="2.5" stroke="' + "#d8cddb" + '" stroke-width="2"/>' },
+    isms: { a: "#3a5f52", b: "#a9cbbc", body:
+      '<path d="M20 4.5 33 9.2v9.4c0 8-5.4 13.4-13 16-7.6-2.6-13-8-13-16V9.2L20 4.5Z" stroke="' + "#3a5f52" + '" stroke-width="2"/>' +
+      '<rect x="14.6" y="19.4" width="10.8" height="8.4" rx="2.2" stroke="' + "#a9cbbc" + '" stroke-width="2"/>' +
+      '<path d="M17.2 19.4v-3a2.8 2.8 0 0 1 5.6 0v3" stroke="' + "#a9cbbc" + '" stroke-width="2"/>' +
+      '<circle cx="20" cy="23.4" r="1.4" fill="' + "#3a5f52" + '"/>' }
   };
 
   function subjectIcon(subjectId, size) {
@@ -170,7 +170,7 @@
       ["M262 356 C220 372 300 386 244 404", 34]
     ];
     const trailShadow = trail.map(function (t) {
-      return '<path d="' + t[0] + '" stroke="#3742b4" stroke-opacity=".26" stroke-width="' + t[1] + '"/>';
+      return '<path d="' + t[0] + '" stroke="#1d3a30" stroke-opacity=".26" stroke-width="' + t[1] + '"/>';
     }).join("");
     const trailMain = trail.map(function (t) {
       return '<path d="' + t[0] + '" stroke="#fffaf2" stroke-width="' + t[1] + '"/>';
@@ -178,96 +178,96 @@
 
     const svg =
       '<svg class="today-art" viewBox="0 0 560 400" preserveAspectRatio="xMaxYMid slice" role="img" aria-labelledby="today-art-title" aria-hidden="false">' +
-      '<title id="today-art-title">插画：层叠蓝紫远山、暖杏圆日、薄云、白色蜿蜒山径从前景通向山顶小旗，近景松树与飞鸟</title>' +
+      '<title id="today-art-title">插画：层叠墨绿远山、陶土圆日、薄云、纸白蜿蜒山径从前景通向山顶小旗，近景松树与飞鸟</title>' +
       "<defs>" +
         '<radialGradient id="la-sun-glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffe1b4" stop-opacity=".85"/><stop offset="1" stop-color="#ffe1b4" stop-opacity="0"/></radialGradient>' +
         '<linearGradient id="la-sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffebc9"/><stop offset="1" stop-color="#ffc88a"/></linearGradient>' +
-        '<linearGradient id="la-far" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9cbfb"/><stop offset="1" stop-color="#a9aef3"/></linearGradient>' +
-        '<linearGradient id="la-mid" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#989cf1"/><stop offset="1" stop-color="#7d83e9"/></linearGradient>' +
-        '<linearGradient id="la-near" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7279e4"/><stop offset="1" stop-color="#5d64db"/></linearGradient>' +
-        '<linearGradient id="la-front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5760d2"/><stop offset="1" stop-color="#4951c6"/></linearGradient>' +
-        '<linearGradient id="la-ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#444dc0"/><stop offset="1" stop-color="#3c44b6"/></linearGradient>' +
+        '<linearGradient id="la-far" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cfd8c9"/><stop offset="1" stop-color="#a8bdaa"/></linearGradient>' +
+        '<linearGradient id="la-mid" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#93b09c"/><stop offset="1" stop-color="#789b86"/></linearGradient>' +
+        '<linearGradient id="la-near" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5d8b74"/><stop offset="1" stop-color="#4b7862"/></linearGradient>' +
+        '<linearGradient id="la-front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3d6a57"/><stop offset="1" stop-color="#2f5d4e"/></linearGradient>' +
+        '<linearGradient id="la-ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b5244"/><stop offset="1" stop-color="#234438"/></linearGradient>' +
       "</defs>" +
 
       // 暖杏圆日与光晕
       '<circle cx="408" cy="130" r="82" fill="url(#la-sun-glow)"/>' +
       '<circle cx="408" cy="130" r="44" fill="url(#la-sun)"/>' +
-      '<circle cx="408" cy="130" r="44" fill="none" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.4"/>' +
+      '<circle cx="408" cy="130" r="44" fill="none" stroke="#fffdf7" stroke-opacity=".35" stroke-width="1.4"/>' +
 
       // 薄云
-      '<g fill="#ffffff" opacity=".86" transform="translate(0 22)">' +
+      '<g fill="#fffdf7" opacity=".86" transform="translate(0 22)">' +
         '<rect x="286" y="72" width="94" height="15" rx="7.5"/><circle cx="318" cy="73" r="15"/><circle cx="348" cy="64" r="21"/><circle cx="376" cy="75" r="13"/>' +
       "</g>" +
-      '<g fill="#ffffff" opacity=".72">' +
+      '<g fill="#fffdf7" opacity=".72">' +
         '<rect x="452" y="150" width="84" height="12" rx="6"/><circle cx="478" cy="150" r="12"/><circle cx="502" cy="142" r="17"/><circle cx="526" cy="151" r="10"/>' +
       "</g>" +
-      '<g fill="#ffffff" opacity=".62">' +
+      '<g fill="#fffdf7" opacity=".62">' +
         '<rect x="170" y="98" width="66" height="11" rx="5.5"/><circle cx="194" cy="98" r="11"/><circle cx="216" cy="90" r="14"/>' +
       "</g>" +
 
       // 飞鸟
-      '<g class="art-birds" fill="none" stroke="#27348f" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" transform="translate(238 -52)">' +
+      '<g class="art-birds" fill="none" stroke="#3a352b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" transform="translate(238 -52)">' +
         '<path d="M112 98c4-5 8-5 12 0 4-5 8-5 12 0"/>' +
         '<path d="M148 78c3.4-4 6.8-4 10 0 3.2-4 6.6-4 10 0"/>' +
         '<path d="M170 108c2.8-3.4 5.6-3.4 8.4 0 2.8-3.4 5.6-3.4 8.4 0"/>' +
       "</g>" +
 
       // 星点
-      '<g fill="#ffffff">' +
+      '<g fill="#fffdf7">' +
         '<circle cx="250" cy="48" r="2" opacity=".8"/><circle cx="332" cy="34" r="1.6" opacity=".7"/><circle cx="536" cy="92" r="2.2" opacity=".75"/><circle cx="86" cy="58" r="1.8" opacity=".7"/><circle cx="470" cy="48" r="1.4" opacity=".6"/>' +
       "</g>" +
 
       // 层叠远山（远 → 中 → 近 → 前景）
       '<path d="M40 400V262C110 214 170 186 228 196 272 170 306 142 340 140 386 152 430 178 470 194 510 190 536 200 560 216V400Z" fill="url(#la-far)"/>' +
-      '<path d="M340 140 384 196 352 214 330 186 300 200 278 180Z" fill="#ffffff" opacity=".14"/>' +
+      '<path d="M340 140 384 196 352 214 330 186 300 200 278 180Z" fill="#fffdf7" opacity=".14"/>' +
       '<path d="M0 400V312C70 276 140 240 206 250 258 226 300 206 338 214 400 224 452 250 520 268 540 266 552 268 560 272V400Z" fill="url(#la-mid)"/>' +
       '<path d="M0 400V340C80 316 160 296 236 308 300 286 360 282 420 300 470 296 516 304 560 322V400Z" fill="url(#la-near)"/>' +
-      '<rect x="0" y="252" width="560" height="30" fill="#ffffff" opacity=".08"/>' +
+      '<rect x="0" y="252" width="560" height="30" fill="#fffdf7" opacity=".08"/>' +
       '<path d="M0 400V354C96 332 200 340 288 358 360 348 450 344 560 360V400Z" fill="url(#la-front)"/>' +
       '<path d="M0 400V378C140 364 300 376 430 368 486 364 528 370 560 376V400Z" fill="url(#la-ground)"/>' +
 
       // 山顶小旗
-      '<path d="M340 143V97" stroke="#152343" stroke-width="3.2" stroke-linecap="round"/>' +
-      '<path d="M340 98 372 107 340 117Z" fill="#ff9e6b"/>' +
-      '<path d="M340 102 361 107.5 340 112Z" fill="#ffc09a"/>' +
-      '<circle cx="340" cy="96" r="3" fill="#ffd9a8"/>' +
+      '<path d="M340 143V97" stroke="#2b2821" stroke-width="3.2" stroke-linecap="round"/>' +
+      '<path d="M340 98 372 107 340 117Z" fill="#c8793f"/>' +
+      '<path d="M340 102 361 107.5 340 112Z" fill="#e3b48a"/>' +
+      '<circle cx="340" cy="96" r="3" fill="#f5e2bd"/>' +
 
       // 白色蜿蜒山径（阴影 + 主体）
       '<g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(2 3)">' + trailShadow + "</g>" +
       '<g fill="none" stroke-linecap="round" stroke-linejoin="round">' + trailMain + "</g>" +
 
       // 山径上的小石点
-      '<g fill="#8f93ee" opacity=".55"><circle cx="305" cy="312" r="2.2"/><circle cx="328" cy="252" r="1.8"/><circle cx="292" cy="272" r="1.6"/><circle cx="326" cy="204" r="1.4"/><circle cx="256" cy="382" r="2.4"/></g>' +
+      '<g fill="#d2c5ae" opacity=".55"><circle cx="305" cy="312" r="2.2"/><circle cx="328" cy="252" r="1.8"/><circle cx="292" cy="272" r="1.6"/><circle cx="326" cy="204" r="1.4"/><circle cx="256" cy="382" r="2.4"/></g>' +
 
       // 近景松树（右二 · 左二）
       '<g>' +
-        '<rect x="483" y="372" width="10" height="32" rx="2" fill="#1d2675"/>' +
-        '<path d="M488 236 462 290h52Z" fill="#25308c"/>' +
-        '<path d="M488 268 452 332h72Z" fill="#2a3595"/>' +
-        '<path d="M488 308 440 386h96Z" fill="#2e3a9e"/>' +
-        '<path d="M488 236 476 262l12 6 12-6Z" fill="#7f8be8" opacity=".38"/>' +
-        '<path d="M488 268 470 302l18 8 18-8Z" fill="#7f8be8" opacity=".26"/>' +
+        '<rect x="483" y="372" width="10" height="32" rx="2" fill="#1d3a30"/>' +
+        '<path d="M488 236 462 290h52Z" fill="#245241"/>' +
+        '<path d="M488 268 452 332h72Z" fill="#2b5c49"/>' +
+        '<path d="M488 308 440 386h96Z" fill="#326952"/>' +
+        '<path d="M488 236 476 262l12 6 12-6Z" fill="#b7c9bb" opacity=".38"/>' +
+        '<path d="M488 268 470 302l18 8 18-8Z" fill="#b7c9bb" opacity=".26"/>' +
       "</g>" +
       '<g>' +
-        '<rect x="534" y="384" width="8" height="20" rx="2" fill="#1d2675"/>' +
-        '<path d="M538 292 520 332h36Z" fill="#25308c"/>' +
-        '<path d="M538 318 512 372h48Z" fill="#2e3a9e"/>' +
-        '<path d="M538 292 530 310l8 4 8-4Z" fill="#7f8be8" opacity=".34"/>' +
+        '<rect x="534" y="384" width="8" height="20" rx="2" fill="#1d3a30"/>' +
+        '<path d="M538 292 520 332h36Z" fill="#245241"/>' +
+        '<path d="M538 318 512 372h48Z" fill="#326952"/>' +
+        '<path d="M538 292 530 310l8 4 8-4Z" fill="#b7c9bb" opacity=".34"/>' +
       "</g>" +
       '<g>' +
-        '<rect x="124" y="382" width="8" height="22" rx="2" fill="#1d2675"/>' +
-        '<path d="M128 298 108 338h40Z" fill="#25308c"/>' +
-        '<path d="M128 324 100 380h56Z" fill="#2e3a9e"/>' +
-        '<path d="M128 298 120 316l8 4 8-4Z" fill="#8f9bf0" opacity=".34"/>' +
+        '<rect x="124" y="382" width="8" height="22" rx="2" fill="#1d3a30"/>' +
+        '<path d="M128 298 108 338h40Z" fill="#245241"/>' +
+        '<path d="M128 324 100 380h56Z" fill="#326952"/>' +
+        '<path d="M128 298 120 316l8 4 8-4Z" fill="#c2d0c4" opacity=".34"/>' +
       "</g>" +
       '<g>' +
-        '<rect x="78" y="388" width="6" height="16" rx="1.6" fill="#1d2675"/>' +
-        '<path d="M81 336 68 360h26Z" fill="#25308c"/>' +
-        '<path d="M81 352 62 390h38Z" fill="#2a3595"/>' +
+        '<rect x="78" y="388" width="6" height="16" rx="1.6" fill="#1d3a30"/>' +
+        '<path d="M81 336 68 360h26Z" fill="#245241"/>' +
+        '<path d="M81 352 62 390h38Z" fill="#2b5c49"/>' +
       "</g>" +
 
       // 前景草石点
-      '<g fill="#7c86ea" opacity=".5"><ellipse cx="360" cy="392" rx="9" ry="2.6"/><ellipse cx="196" cy="396" rx="7" ry="2.2"/><ellipse cx="430" cy="388" rx="5" ry="1.8"/></g>' +
+      '<g fill="#c2b49a" opacity=".5"><ellipse cx="360" cy="392" rx="9" ry="2.6"/><ellipse cx="196" cy="396" rx="7" ry="2.2"/><ellipse cx="430" cy="388" rx="5" ry="1.8"/></g>' +
       "</svg>";
     return svgFromString(svg);
   }

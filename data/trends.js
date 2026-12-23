@@ -8,20 +8,21 @@
  * 「主题编号 + 预览序号 + 人工归类的主题名 + 对应讲义章节 + 相关章节原创练习 id」，
  * 不保存任何第三方题干、选项、答案或页面 HTML。
  * 第三方页面自称「真题」未经核实，预览只是每个资料页前 10 题的片段；统计不代表官方考频，不用于预测，不做押题。
- * 结构：CCAA.TRENDS = { updated, previewPerPage, examUrlBase, outlineUrl, notices, outlineCommon, subjects, catalog }
+ * 结构：CCAA.TRENDS = { updated, previewPerPage, examUrlBase, outlineUrl, notices, outlineCommon, outlineSpecs, subjects, catalog }
  *   subjects[sid].pages[i]   : { id 资料页编号, date 页面标题标注的年月, seq 预览序号 1–10 对应的 themes 下标 }
  *   subjects[sid].themes[i]  : { id 主题编号, name 人工归类的主题名, chapter 本站讲义章节, qs 相关章节原创练习的本站原创题 id（2 个） }
  *   subjects[sid].outline    : 大纲编号 / 版次 / 发布与实施日期 / 旧题注意事项（大纲原文统一外链 outlineUrl）
  *   subjects[sid].variants   : 本站原创变式随堂题（含解析，不是第三方题、不是真题）
  *   catalog[sid]             : 资料索引中的全部条目（65 条）；analyzed=false 的条目不参与统计
  *   outlineUrl               : 中国认证认可协会考试大纲页面（新窗口打开，noopener noreferrer）
+ *   outlineSpecs[sid]        : 现行官方大纲 2.4 条的题型 / 题量 / 单题分值 / 小计分值，以及本科大纲 PDF 直链（不含任何原题）
  */
 (function () {
   "use strict";
   const CCAA = (globalThis.CCAA = globalThis.CCAA || {});
 
   CCAA.TRENDS = {
-    updated: "2026-12-21",
+    updated: "2026-12-23",
     previewPerPage: 10,
     examUrlBase: "https://www.ccaaiso.cn/exam/",
     outlineUrl: "https://www.ccaa.org.cn/#/ksdg",
@@ -38,6 +39,61 @@
       "考试原则上每年组织 2 次，CCAA 在考前 40 天发布报名通知；考试结束后 45 天（遇法定节假日顺延）内发布考试结果。",
       "五份大纲均注明：大纲中的标准和法律法规以现行有效的为准。"
     ],
+    outlineSpecs: {
+      general: {
+        pdf: "https://www.ccaa.org.cn/sa-admin-api/upload/public/cms/20250304/cb117603df9f7506c14d038ba1e4e37f.pdf",
+        rows: [
+          { type: "单项选择题", count: 30, each: 1, total: 30 },
+          { type: "多项选择题", count: 20, each: 2, total: 40 },
+          { type: "判断题", count: 10, each: 1, total: 10 },
+          { type: "问答题", count: 2, each: 10, total: 20 }
+        ],
+        tip: "多项选择题占 40 分，是本科客观题里分值最重的一块；另有 2 道问答题共 20 分，需按答题要点动笔练习。"
+      },
+      mgmt: {
+        pdf: "https://www.ccaa.org.cn/sa-admin-api/upload/public/common/2025/2aa0dd5faace4c5c83e55f0a5c2d02e8_20251224145737.pdf",
+        rows: [
+          { type: "单项选择题", count: 30, each: 1, total: 30 },
+          { type: "多项选择题", count: 15, each: 2, total: 30 },
+          { type: "问答题", count: 2, each: 10, total: 20 },
+          { type: "综合应用题", count: 1, each: 20, total: 20 }
+        ],
+        tip: "本科不设判断题；问答题 2 题共 20 分、综合应用题 1 题 20 分，主观题合计 40 分。"
+      },
+      qms: {
+        pdf: "https://www.ccaa.org.cn/sa-admin-api/upload/public/cms/20250407/bd7d2b644f1960311086f270712bdded.pdf",
+        rows: [
+          { type: "单项选择题", count: 30, each: 1, total: 30 },
+          { type: "多项选择题", count: 10, each: 2, total: 20 },
+          { type: "判断题", count: 10, each: 1, total: 10 },
+          { type: "问答题", count: 2, each: 10, total: 20 },
+          { type: "案例题", count: 4, each: 5, total: 20 }
+        ],
+        tip: "客观题 60 分，问答题 2 题 20 分、案例题 4 题 20 分，主观题合计 40 分。"
+      },
+      itsms: {
+        pdf: "https://www.ccaa.org.cn/sa-admin-api/upload/public/cms/20250922/1eabe7bc283a534018f691000496e5bc.pdf",
+        rows: [
+          { type: "单项选择题", count: 30, each: 1, total: 30 },
+          { type: "多项选择题", count: 10, each: 2, total: 20 },
+          { type: "判断题", count: 10, each: 1, total: 10 },
+          { type: "问答题", count: 2, each: 10, total: 20 },
+          { type: "案例题", count: 4, each: 5, total: 20 }
+        ],
+        tip: "客观题 60 分，问答题 2 题 20 分、案例题 4 题 20 分，主观题合计 40 分。"
+      },
+      isms: {
+        pdf: "https://www.ccaa.org.cn/sa-admin-api/upload/public/common/2026/af85ff9151a44e4c994c6b60bf910d18_20260306110052.pdf",
+        rows: [
+          { type: "单项选择题", count: 30, each: 1, total: 30 },
+          { type: "多项选择题", count: 10, each: 2, total: 20 },
+          { type: "判断题", count: 10, each: 1, total: 10 },
+          { type: "问答题", count: 2, each: 10, total: 20 },
+          { type: "案例题", count: 4, each: 5, total: 20 }
+        ],
+        tip: "2026 年 3 月修订大纲沿用这一题型分值；主观题（问答 + 案例）合计 40 分。"
+      }
+    },
     subjects: {
       general: {
         pages: [

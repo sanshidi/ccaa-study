@@ -447,7 +447,9 @@ async function main() {
     check(await evaluate(p, "Array.from(document.querySelectorAll('.pick-chip')).filter(b => b.textContent.indexOf(' · 0') !== -1).length === 0"), "题型 / 章节 chip 不出现 0 题项");
     await shot(p, "desktop-practice-config");
 
-    // 专项练习：开始并作答
+    // 专项练习：先锁定单项选择题，避免随机抽到主观题导致反馈断言不稳定
+    await evaluate(p, "Array.from(document.querySelectorAll('.cfg-block .pick-chip')).find(b => b.textContent.indexOf('单项选择题') === 0).click()");
+    await sleep(80);
     await evaluate(p, "document.querySelector('#start-practice').click()");
     await waitFor(p, "!!document.querySelector('.q-card') && !!document.querySelector('.run-sub')", "练习会话");
     await sleep(200);
@@ -1056,12 +1058,25 @@ async function main() {
         srcs,
         pages,
         variants,
+        spec: (() => {
+          const box = document.querySelector('#trend-exam-spec');
+          if (!box) return null;
+          const link = box.querySelector('.trend-spec-link');
+          return {
+            subject: box.dataset.subject,
+            title: (box.querySelector('.section-title') || {}).textContent || '',
+            rows: Array.from(box.querySelectorAll('.trend-spec-table tbody tr')).map(tr => Array.from(tr.children).map(c => c.textContent.replace(/\\s+/g, ' ').trim()).join('/')),
+            foot: Array.from(box.querySelectorAll('.trend-spec-table tfoot tr > *')).map(c => c.textContent.replace(/\\s+/g, ' ').trim()).join('/'),
+            tip: (box.querySelector('.trend-spec-tip') || {}).textContent || '',
+            link: link ? { href: link.getAttribute('href'), target: link.getAttribute('target'), rel: link.getAttribute('rel'), text: link.textContent.replace(/\\s+/g, ' ').trim() } : null
+          };
+        })(),
         outline: {
           chips: Array.from(document.querySelectorAll('.trend-outline-chips .trend-outline-chip')).map(e => e.textContent.replace(/\\s+/g, ' ').trim()),
           notes: Array.from(document.querySelectorAll('.trend-outline .trend-notes:not(.is-common) li')).map(li => li.textContent),
           common: document.querySelectorAll('.trend-outline .trend-notes.is-common li').length,
           src: (document.querySelector('.trend-outline-src') || {}).textContent || '',
-          link: (() => { const a = document.querySelector('.trend-outline-link'); return a ? { href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel'), text: a.textContent.replace(/\\s+/g, ' ').trim() } : null; })()
+          link: (() => { const a = document.querySelector('.trend-outline .trend-outline-link'); return a ? { href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel'), text: a.textContent.replace(/\\s+/g, ' ').trim() } : null; })()
         },
         mainText: document.querySelector('#main').innerText,
         notices: Array.from(document.querySelectorAll('.trend-notice-list li')).map(li => li.textContent),
@@ -1091,6 +1106,8 @@ async function main() {
     check(tDef.notices.length === 6 && /未核实/.test(nText) && /预览/.test(nText) && /不等于官方考频/.test(nText) && /不做押题/.test(nText) && /不参与统计/.test(nText) && /不是第三方原题/.test(nText), "声明覆盖：第三方未核实、预览偏差、不等于官方频率或预测、不押题、未分析不参与统计", "共 " + tDef.notices.length + " 条");
     check(tDef.catalog.items === 65 && tDef.catalog.analyzed === 16 && tDef.catalog.un === 49 && /65 条/.test(tDef.catalog.sum) && /已分析 16 条/.test(tDef.catalog.sum) && /未分析 49 条/.test(tDef.catalog.sum), "资料目录 65 条：已分析 16 条参与统计、未分析 49 条不参与统计", JSON.stringify(tDef.catalog));
     check(tDef.variants.length === 2 && tDef.variants.map(v => v.id).join(",") === "tv-gen-1,tv-gen-2" && tDef.variants.every(v => v.opts === 4 && v.submitDisabled === true && v.state === "open"), "每科 2 道原创变式随堂卡，初始未作答、提交按钮禁用", JSON.stringify(tDef.variants));
+    const gSpec = tDef.spec || {};
+    check(gSpec.subject === "general" && gSpec.title === "现行考试题型与分值" && gSpec.rows.join("|") === "单项选择题/30 题/1 分/30 分|多项选择题/20 题/2 分/40 分|判断题/10 题/1 分/10 分|问答题/2 题/10 分/20 分" && gSpec.foot === "合计/62 题/—/100 分" && /40 分/.test(gSpec.tip) && gSpec.link && gSpec.link.href === "https://www.ccaa.org.cn/sa-admin-api/upload/public/cms/20250304/cb117603df9f7506c14d038ba1e4e37f.pdf" && gSpec.link.target === "_blank" && gSpec.link.rel === "noopener noreferrer" && /CCAA-TR-101-02:2025/.test(gSpec.link.text), "通用基础展示官方大纲题型与分值（单选 30×1、多选 20×2=40、判断 10×1、问答 2×10，合计 100 分），附本科官方大纲 PDF 外链", JSON.stringify(gSpec));
     await shot(t, "desktop-trends-general");
 
     // 科目筛选：IT 服务
@@ -1099,6 +1116,8 @@ async function main() {
     await sleep(180);
     const tIts = await evaluate(t, "({ hash: location.hash, title: document.title, stats: Array.from(document.querySelectorAll('.trend-stats .wm-val')).map(e => e.textContent), themes: document.querySelectorAll('.trend-theme').length, pages: Array.from(document.querySelectorAll('.trend-page')).map(p => p.dataset.page).join(','), years: Array.from(document.querySelectorAll('.trend-year')).map(e => e.dataset.year).join(','), on: Array.from(document.querySelectorAll('.trend-tab.is-on')).map(e => e.dataset.subject).join(',') })");
     check(tIts.stats.join("|") === "40 题|4 / 12 页|32 个|7 个" && tIts.themes === 7 && tIts.pages === "3770,2761,2358,2554" && tIts.years === "all,2025,2024,2023" && tIts.on === "itsms" && tIts.title.indexOf("IT 服务 · 历年考情分析") !== -1, "切换 IT 服务：40 条样本 / 4 / 12 页 / 32 个主题 / 7 个重复主题", JSON.stringify(tIts));
+    const itsSpec = await evaluate(t, "({ subject: document.querySelector('#trend-exam-spec').dataset.subject, rows: Array.from(document.querySelectorAll('#trend-exam-spec .trend-spec-table tbody tr')).map(tr => Array.from(tr.children).map(c => c.textContent.replace(/\\s+/g, ' ').trim()).join('/')), foot: Array.from(document.querySelectorAll('#trend-exam-spec .trend-spec-table tfoot tr > *')).map(c => c.textContent.trim()).join('/'), pdf: document.querySelector('#trend-exam-spec .trend-spec-link').getAttribute('href') })");
+    check(itsSpec.subject === "itsms" && itsSpec.rows.length === 5 && itsSpec.rows.indexOf("案例题/4 题/5 分/20 分") !== -1 && itsSpec.foot === "合计/56 题/—/100 分" && /1eabe7bc283a534018f691000496e5bc\.pdf$/.test(itsSpec.pdf), "切换 IT 服务时题型分值同步更新（单选 30、多选 10、判断 10、问答 2、案例 4，合计 100 分）", JSON.stringify(itsSpec));
 
     // 年份筛选：IT 服务 2025（仅 3770 一页，无重复主题）
     await evaluate(t, "document.querySelector('.trend-year[data-year=\"2025\"]').click()");
@@ -1654,6 +1673,8 @@ async function main() {
     await sleep(160);
     const mMgmt = await evaluate(m, "Array.from(document.querySelectorAll('.trend-stats .wm-val')).map(e => e.textContent).join('|')");
     check(mMgmt === "30 题|3 / 8 页|21 个|8 个", "手机端切换管认基础：30 条样本 / 3 / 8 页 / 21 个主题 / 8 个重复主题", mMgmt);
+    const mSpec = await evaluate(m, "({ subject: document.querySelector('#trend-exam-spec').dataset.subject, types: Array.from(document.querySelectorAll('#trend-exam-spec .trend-spec-table tbody tr th')).map(e => e.textContent).join(','), foot: Array.from(document.querySelectorAll('#trend-exam-spec .trend-spec-table tfoot tr > *')).map(e => e.textContent.trim()).join('/') })");
+    check(mSpec.subject === "mgmt" && mSpec.types === "单项选择题,多项选择题,问答题,综合应用题" && mSpec.foot === "合计/48 题/—/100 分", "手机端管认基础题型表随科目切换（含综合应用题 1×20，无判断题，合计 100 分）", JSON.stringify(mSpec));
     await evaluate(m, "document.querySelector('.trend-year[data-year=\"2024\"]').click()");
     await waitFor(m, "location.hash === '#/trends?subject=mgmt&year=2024' && document.querySelector('.trend-summary').dataset.year === '2024' && document.querySelectorAll('.trend-theme').length === 1", "手机切到 2024 年");
     await sleep(170);

@@ -181,7 +181,7 @@
     const deg = Math.round((weekDone / 6) * 360);
     const ring = h("div", {
       class: "wp-ring", role: "img", "aria-label": "本周打卡 " + weekDone + " / 6",
-      style: { background: "conic-gradient(var(--indigo) 0deg, #7b86f4 " + deg + "deg, #e9edf5 " + deg + "deg)" }
+      style: { background: "conic-gradient(var(--indigo) 0deg, #7b86f4 " + deg + "deg, #e6decf " + deg + "deg)" }
     }, h("div", { class: "wp-ring-inner" }, h("strong", { text: String(weekDone) }), h("span", { text: "/ 6" })));
 
     const wpCard = h("aside", { class: "week-progress-card", "aria-labelledby": "week-progress-title" },
